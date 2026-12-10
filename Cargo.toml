@@ -1,0 +1,9 @@
+[package]
+name = "mod-dfh_drooling_feral_addons"
+version = "0.3.0"
+edition = "2024"
+
+[dependencies]
+# Il crate dell'API dell'SDK fissato (lo scarica in .horizon/sdk/ qualsiasi comando `cargo horizon-mod`;
+# il launcher compila contro la sua copia della stessa build).
+horizon-mod-api = { path = ".horizon/sdk/api/crates/horizon-mod-api" }

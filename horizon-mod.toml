@@ -1,0 +1,27 @@
+id = "dfh_drooling_feral_addons"
+name = "Drooling Feral Addons"
+version = "0.3.0"
+description = "Solo client: punto di morte, HUD info (F6), durabilita', BlockViewer esteso, tooltip migliori, luce per gli spawn (F7), editor dell'HUD e del mirino (menu di pausa)."
+authors = ["DFH Productions"]
+license = "MIT"
+# Una mod nativa: il launcher compila src/ sul computer del giocatore contro il gioco gia' pronto.
+# Usa l'API delle mod piu' un mixin (ritorno al menu di pausa dagli editor): e' legata alla build in [native].
+api = "0.2"
+# Tutto quello che fa questa mod succede sullo schermo del giocatore: il server non serve.
+side = "client"
+capabilities = ["registries"]
+
+[native]
+game = "26.3"
+horizon = "f1bb66f353cf67f2aa4665293fc75c8d91186fc7"
+mixins = "e59da9094f0c2fdda6c627fe9eff22dec6a906f0"
+
+# Ritorno al menu di pausa dagli editor (HUD e mirino), lato CLIENT: nessuna API riapre il menu di pausa.
+# All'inizio (HEAD) di `seat_own_stands`, che il gioco chiama a ogni tick, se la mod lo chiede facciamo
+# quello che fa il tasto ESC mentre giochi. (La Drooling Feral usa la stessa funzione per il crawl.)
+[[native.mixin]]
+id = "return_to_pause"
+target = "horizon_client::game::passengers::Game<'_>::seat_own_stands"
+kind = "HEAD"
+helper = "src/mixins/return_to_pause.rs"
+bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]

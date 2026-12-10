@@ -1,0 +1,256 @@
+//! Drooling Feral Addons - DFH Productions.
+//!
+//! Le aggiunte alla Drooling Feral Mod, tutte **solo client** (il server non deve averle):
+//! - **Punto di morte**: freccia e distanza verso la tua ultima morte (la cassa della Drooling
+//!   Feral). Sparisce quando apri e svuoti la cassa, o quando la rompi.
+//! - **HUD info** (tasto F6): coordinate, direzione, dimensione, giorno e ora.
+//! - **Durabilita'**: armatura e oggetti in mano, con un avviso quando stanno per rompersi.
+//! - **BlockViewer esteso**: sotto il riquadro della Drooling Feral, crescita delle piante e
+//!   attrezzo giusto per il blocco; per le creature, nome e distanza.
+//! - **Tooltip**: durabilita' e valori del cibo, e l'anteprima a griglia delle shulker box.
+//! - **Luce per gli spawn** (tasto F7): segna i blocchi dove possono nascere i mostri.
+//! - **Waypoint** (tasto N, comandi `/wp`): punti tuoi con nome, etichetta e raggio colorato.
+//! - **Fullbright** (tasto F8): luce piena, con la shader pack "DFH Fullbright" scelta.
+//! - **Editor dell'HUD** (tasto col logo DFH nel menu di pausa): sposta e ingrandisci i riquadri.
+//! - **Mirino** (tasto col mirino nel menu di pausa): disegna il tuo, pixel per pixel.
+//!
+//! Ogni meccanica sta nel suo file; qui c'e' solo il "centralino" che gira i `Hooks` ai file.
+
+mod crosshair;
+mod deathpoint;
+mod durability;
+mod fullbright;
+mod hudeditor;
+mod infohud;
+mod layout;
+mod lightmap;
+mod lookat;
+mod menu;
+mod tooltips;
+mod ui;
+mod waypoints;
+
+use mod_api::*;
+
+/// L'id della mod, lo stesso di `horizon-mod.toml`: serve per leggere i nostri tasti.
+pub(crate) const MOD_ID: &str = "dfh_drooling_feral_addons";
+
+/// Per il mixin `return_to_pause` (vedi `horizon-mod.toml`): il launcher lo inserisce DENTRO una
+/// funzione del gioco che gira a ogni tick, e lo chiama come
+/// `mod_dfh_drooling_feral_addons::take_return_to_pause()`. Vero = "rimetti il menu di pausa".
+pub fn take_return_to_pause() -> bool {
+    menu::take_return_to_pause()
+}
+
+#[derive(Default)]
+struct Addons;
+
+/// Le impostazioni (Opzioni > Mod > Drooling Feral Addons): una per meccanica, tutte accese.
+const SETTINGS: [&str; 9] = [
+    "death_waypoint",
+    "waypoints",
+    "info_hud",
+    "durability",
+    "block_info",
+    "tooltips",
+    "shulker_preview",
+    "light_overlay",
+    "fullbright",
+];
+
+/// Vero se il giocatore ha lasciato accesa la meccanica `key` (accesa se non la trova).
+pub(crate) fn enabled(host: &dyn ClientHost, key: &str) -> bool {
+    host.setting_bool(key).unwrap_or(true)
+}
+
+#[mod_api::horizon_mod]
+impl Hooks for Addons {
+    /// All'avvio: i quattro tasti (si cambiano in Opzioni > Controlli) e le impostazioni.
+    fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
+        r.register_key_mapping(
+            KeyRegistration::new("info_hud", "key.keyboard.f6")
+                .label("key.dfh_drooling_feral_addons.info_hud")
+                .context(KeyConflictContext::InGame),
+        );
+        r.register_key_mapping(
+            KeyRegistration::new("light_overlay", "key.keyboard.f7")
+                .label("key.dfh_drooling_feral_addons.light_overlay")
+                .context(KeyConflictContext::InGame),
+        );
+        r.register_key_mapping(
+            KeyRegistration::new("add_waypoint", "key.keyboard.n")
+                .label("key.dfh_drooling_feral_addons.add_waypoint")
+                .context(KeyConflictContext::InGame),
+        );
+        r.register_key_mapping(
+            KeyRegistration::new("fullbright", "key.keyboard.f8")
+                .label("key.dfh_drooling_feral_addons.fullbright")
+                .context(KeyConflictContext::InGame),
+        );
+        // La griglia delle shulker box sta dentro il loro tooltip: un pezzo su tutte le shulker box.
+        r.attach_item_part_tag(
+            "minecraft:shulker_boxes",
+            "dfh_drooling_feral_addons:shulker_preview",
+            std::sync::Arc::new(tooltips::ShulkerPreview),
+        );
+        for key in SETTINGS {
+            let label = format!("{MOD_ID}.setting.{key}");
+            let _ = r.register_setting(SettingSpec::toggle(key, label, true));
+        }
+    }
+
+    /// 20 volte al secondo: i tasti premuti, il punto di morte e la mappa della luce.
+    fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+        infohud::tick(host);
+        lightmap::tick(host);
+        deathpoint::tick(host);
+        waypoints::tick(host);
+        fullbright::tick(host);
+    }
+
+    /// A ogni fotogramma con una shader pack attiva: se la "DFH Fullbright" deve far luce piena.
+    fn shader_params(&self, host: &dyn ClientHost, event: &mut ShaderParamsEvent<'_>) {
+        fullbright::shader_params(host, event);
+    }
+
+    /// L'HUD (non con F1): i riquadri negli angoli e quello sotto il BlockViewer.
+    fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
+        let draw = &mut *event.draw;
+        // Prima le etichette dei waypoint, cosi' i riquadri negli angoli restano sopra.
+        waypoints::draw_labels(host, draw);
+        // Con un editor aperto i riquadri li disegna lui (o, per il mirino, non servono).
+        if menu::open_editor(host).is_some() {
+            return;
+        }
+        let layout = layout::current(host);
+        infohud::draw(host, draw, event.corners, &layout);
+        deathpoint::draw(host, draw, event.corners, &layout);
+        durability::draw(host, draw, event.corners, &layout);
+        lookat::draw(host, draw, &layout);
+    }
+
+    /// Il mirino disegnato dal giocatore, al posto di quello vanilla (reso trasparente).
+    fn gui_layer_post(&self, host: &dyn ClientHost, event: &mut GuiLayerPostEvent<'_>) {
+        crosshair::gui_layer_post(host, event);
+    }
+
+    /// Le mod non possono cambiare da sole i file di Minecraft: il mirino trasparente e le icone dei
+    /// tasti stanno in un resource pack dentro la mod (assets/.../resourcepacks/dfh_addons_ui),
+    /// sempre attivo e nascosto.
+    fn add_pack_finders(&self, _host: HostSide, event: &mut AddPackFindersEvent<'_>) {
+        if event.packs.pack_type() != PackType::ClientResources {
+            return;
+        }
+        let place = format!("{MOD_ID}:assets/{MOD_ID}/resourcepacks/dfh_addons_ui");
+        let Ok(location) = Identifier::parse(&place) else { return };
+        let mut pack = PackRegistration::new(location, PackType::ClientResources, Text::literal("Drooling Feral Addons"));
+        pack.always_active = true;
+        pack.hidden = true;
+        pack.position = PackPosition::Top;
+        let _ = event.packs.add_pack_finders(pack);
+    }
+
+    /// Inizio di ogni tick: apre e chiude gli editor (i clic li chiedono, qui si fa).
+    fn client_tick_pre(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPreEvent) {
+        menu::tick(host);
+    }
+
+    /// Sopra le schermate: i nostri due tasti nel menu di pausa, e gli editor.
+    fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
+        let draw = &mut *event.draw;
+        menu::note_screen(draw.size());
+        match menu::open_editor(host) {
+            Some(menu::Which::Hud) => hudeditor::render(host, draw, event.screen),
+            Some(menu::Which::Crosshair) => crosshair::render(host, draw, event.screen),
+            None => menu::draw_pause(host, draw, event.screen),
+        }
+    }
+
+    fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
+        let mouse = event.screen.mouse;
+        let size = menu::screen_size();
+        match menu::open_editor(host) {
+            Some(menu::Which::Hud) => hudeditor::mouse_pressed(host, mouse, event.button),
+            Some(menu::Which::Crosshair) => crosshair::mouse_pressed(host, mouse, event.button, size),
+            None => return menu::click_pause(host, event.screen, event.button, size),
+        }
+        Flow::Cancel
+    }
+
+    fn screen_mouse_button_released_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
+        let (mouse, size) = (event.screen.mouse, menu::screen_size());
+        match menu::open_editor(host) {
+            Some(menu::Which::Hud) => hudeditor::mouse_released(mouse, size),
+            Some(menu::Which::Crosshair) => crosshair::mouse_released(mouse, size),
+            None => return Flow::Continue,
+        }
+        Flow::Cancel
+    }
+
+    /// Il mouse si muove con un tasto premuto (trascinare un riquadro, dipingere).
+    fn screen_mouse_dragged_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseDraggedPreEvent<'_>) -> Flow {
+        let (mouse, size) = (event.screen.mouse, menu::screen_size());
+        match menu::open_editor(host) {
+            Some(menu::Which::Hud) => hudeditor::mouse_dragged(mouse, size),
+            Some(menu::Which::Crosshair) => crosshair::mouse_dragged(mouse, size),
+            None => return Flow::Continue,
+        }
+        Flow::Cancel
+    }
+
+    fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+        match menu::open_editor(host) {
+            Some(menu::Which::Hud) => {
+                let size = menu::screen_size();
+                hudeditor::scrolled(event.screen.mouse, event.scroll[1], size);
+                Flow::Cancel
+            }
+            Some(menu::Which::Crosshair) => Flow::Cancel,
+            None => Flow::Continue,
+        }
+    }
+
+    /// INVIO e ESC negli editor (ESC non deve chiudere tutto: torna al menu di pausa).
+    fn screen_key_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        let mine = match menu::open_editor(host) {
+            Some(menu::Which::Hud) => hudeditor::key(host, event.key),
+            Some(menu::Which::Crosshair) => crosshair::key(host, event.key),
+            None => false,
+        };
+        if mine { Flow::Cancel } else { Flow::Continue }
+    }
+
+    /// Il mondo: i quadratini della luce per gli spawn e i raggi dei waypoint.
+    fn render_level_stage(&self, host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
+        lightmap::draw(host, event);
+        waypoints::draw_beams(host, event);
+    }
+
+    /// I comandi `/wp` da completare in chat.
+    fn register_client_commands(&self, _host: &mut dyn ClientHost, event: &mut RegisterClientCommandsEvent<'_>) {
+        waypoints::register_commands(event);
+    }
+
+    /// Un comando scritto in chat: i `/wp` li teniamo noi, gli altri vanno avanti.
+    fn command(&self, host: &mut dyn ClientHost, event: &mut CommandEvent<'_>) -> Flow {
+        waypoints::command(host, event)
+    }
+
+    /// Le righe dei tooltip degli oggetti: durabilita' e cibo. Per le shulker box togliamo le
+    /// righe vanilla del contenuto, che la griglia mostra gia'.
+    fn item_tooltip(&self, host: &dyn ClientHost, event: &mut ItemTooltipEvent<'_>) {
+        tooltips::add_lines(host, event);
+        tooltips::hide_container_lines(host, event);
+    }
+
+    /// Si apre una schermata: se e' la cassa della morte ce lo segniamo.
+    fn screen_opening(&self, host: &dyn ClientHost, event: &mut ScreenOpeningEvent<'_>) -> Option<ScreenOpening> {
+        deathpoint::screen_opening(host, event);
+        None
+    }
+
+    /// Si chiude una schermata: se era la cassa della morte, la freccia ha finito il suo lavoro.
+    fn screen_closing(&self, host: &dyn ClientHost, _event: &mut ScreenClosingEvent<'_>) {
+        deathpoint::screen_closing(host);
+    }
+}
