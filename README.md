@@ -13,4 +13,4 @@ luce per gli spawn (F7), waypoint (N, `/wp`), luce piena (F8), editor dell'HUD e
 **Aggiornare:** in Installed mods premi **Check for updates** → **Update to …**.
 
 Lato client: i server non la chiedono. È una mod *nativa* (1 mixin), legata alla build di Horizon `f1bb66f`.
-F8 (luce piena) funziona solo con la shader pack "DFH Fullbright".
+F8 (luce piena): la mod installa da sola la shader pack "DFH Fullbright"; sceglila una volta in Opzioni > Shader Packs.

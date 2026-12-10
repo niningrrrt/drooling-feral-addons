@@ -4,6 +4,7 @@
   "dfh_drooling_feral_addons.setting.fullbright": "Fullbright (F8, with the DFH Fullbright shader pack)",
   "dfh_drooling_feral_addons.fullbright.on": "Fullbright: on",
   "dfh_drooling_feral_addons.fullbright.off": "Fullbright: off",
+  "dfh_drooling_feral_addons.fullbright.choose_pack": "To light things up, pick the \"DFH Fullbright\" shader pack in Options > Shader Packs.",
   "key.dfh_drooling_feral_addons.light_overlay": "Spawn light overlay",
   "dfh_drooling_feral_addons.setting.death_waypoint": "Death waypoint",
   "dfh_drooling_feral_addons.setting.info_hud": "Info HUD (F6)",

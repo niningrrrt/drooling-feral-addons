@@ -4,6 +4,7 @@
   "dfh_drooling_feral_addons.setting.fullbright": "Luce piena (F8, con la shader pack DFH Fullbright)",
   "dfh_drooling_feral_addons.fullbright.on": "Luce piena: accesa",
   "dfh_drooling_feral_addons.fullbright.off": "Luce piena: spenta",
+  "dfh_drooling_feral_addons.fullbright.choose_pack": "Per la luce piena scegli la shader pack \"DFH Fullbright\" in Opzioni > Shader Packs.",
   "key.dfh_drooling_feral_addons.light_overlay": "Luce per gli spawn",
   "dfh_drooling_feral_addons.setting.death_waypoint": "Punto di morte",
   "dfh_drooling_feral_addons.setting.info_hud": "HUD info (F6)",

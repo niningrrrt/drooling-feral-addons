@@ -26,6 +26,7 @@ mod layout;
 mod lightmap;
 mod lookat;
 mod menu;
+mod shaderpack;
 mod tooltips;
 mod ui;
 mod waypoints;
@@ -101,6 +102,8 @@ impl Hooks for Addons {
 
     /// 20 volte al secondo: i tasti premuti, il punto di morte e la mappa della luce.
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
+        // Una volta per avvio: la shader pack di F8 nella cartella shaderpacks del gioco.
+        shaderpack::install(host);
         infohud::tick(host);
         lightmap::tick(host);
         deathpoint::tick(host);
