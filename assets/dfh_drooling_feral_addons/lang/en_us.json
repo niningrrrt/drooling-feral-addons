@@ -52,5 +52,13 @@
   "dfh_drooling_feral_addons.crosshair.preview": "See in game",
   "dfh_drooling_feral_addons.crosshair.brush": "Brush",
   "dfh_drooling_feral_addons.crosshair.eraser": "Eraser",
-  "dfh_drooling_feral_addons.crosshair.invert": "Inverted, like the vanilla crosshair"
+  "dfh_drooling_feral_addons.crosshair.invert": "Inverted, like the vanilla crosshair",
+  "dfh_drooling_feral_addons.setting.inventory_sorting": "Inventory buttons (sort, deposit)",
+  "dfh_drooling_feral_addons.setting.mouse_tweaks": "Mouse Tweaks (drag to move)",
+  "dfh_drooling_feral_addons.setting.wheel_tweak": "Scroll wheel moves one item",
+  "dfh_drooling_feral_addons.inv.sort": "Sort",
+  "dfh_drooling_feral_addons.inv.deposit": "Deposit all",
+  "dfh_drooling_feral_addons.inv.smart_deposit": "Smart deposit",
+  "dfh_drooling_feral_addons.inv.restock": "Restock",
+  "dfh_drooling_feral_addons.inv.extract": "Take all"
 }

@@ -13,6 +13,10 @@
 //! - **Fullbright** (tasto F8): luce piena, con la shader pack "DFH Fullbright" scelta.
 //! - **Editor dell'HUD** (tasto col logo DFH nel menu di pausa): sposta e ingrandisci i riquadri.
 //! - **Mirino** (tasto col mirino nel menu di pausa): disegna il tuo, pixel per pixel.
+//! - **Ordinamento** (come Quark): tasti per ordinare cassa e inventario, depositare tutto,
+//!   deposito intelligente, rifornire e prendere tutto, con le pile che volano al loro posto.
+//! - **Mouse Tweaks**: trascinare col mouse per spostare, dividere e raccogliere; la rotellina
+//!   sposta un oggetto alla volta.
 //!
 //! Ogni meccanica sta nel suo file; qui c'e' solo il "centralino" che gira i `Hooks` ai file.
 
@@ -22,11 +26,16 @@ mod durability;
 mod fullbright;
 mod hudeditor;
 mod infohud;
+mod invanim;
+mod invbuttons;
+mod invmenu;
 mod layout;
 mod lightmap;
 mod lookat;
 mod menu;
+mod mousetweaks;
 mod shaderpack;
+mod sorting;
 mod tooltips;
 mod ui;
 mod waypoints;
@@ -47,7 +56,7 @@ pub fn take_return_to_pause() -> bool {
 struct Addons;
 
 /// Le impostazioni (Opzioni > Mod > Drooling Feral Addons): una per meccanica, tutte accese.
-const SETTINGS: [&str; 9] = [
+const SETTINGS: [&str; 12] = [
     "death_waypoint",
     "waypoints",
     "info_hud",
@@ -57,6 +66,9 @@ const SETTINGS: [&str; 9] = [
     "shulker_preview",
     "light_overlay",
     "fullbright",
+    "inventory_sorting",
+    "mouse_tweaks",
+    "wheel_tweak",
 ];
 
 /// Vero se il giocatore ha lasciato accesa la meccanica `key` (accesa se non la trova).
@@ -156,6 +168,13 @@ impl Hooks for Addons {
     /// Inizio di ogni tick: apre e chiude gli editor (i clic li chiedono, qui si fa).
     fn client_tick_pre(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPreEvent) {
         menu::tick(host);
+        invmenu::flush(host);
+    }
+
+    /// A ogni fotogramma, prima di disegnarlo: i clic dell'inventario chiesti dagli hook del mouse
+    /// (che possono solo guardare il gioco) si fanno qui.
+    fn render_frame_pre(&self, host: &mut dyn ClientHost, _event: &mut RenderFramePreEvent) {
+        invmenu::flush(host);
     }
 
     /// Sopra le schermate: i nostri due tasti nel menu di pausa, e gli editor.
@@ -165,7 +184,10 @@ impl Hooks for Addons {
         match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::render(host, draw, event.screen),
             Some(menu::Which::Crosshair) => crosshair::render(host, draw, event.screen),
-            None => menu::draw_pause(host, draw, event.screen),
+            None => {
+                menu::draw_pause(host, draw, event.screen);
+                draw_inventory(host, draw, event.screen);
+            }
         }
     }
 
@@ -175,7 +197,12 @@ impl Hooks for Addons {
         match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::mouse_pressed(host, mouse, event.button),
             Some(menu::Which::Crosshair) => crosshair::mouse_pressed(host, mouse, event.button, size),
-            None => return menu::click_pause(host, event.screen, event.button, size),
+            None => {
+                if inventory_press(host, event.screen, event.button, event.modifiers) {
+                    return Flow::Cancel;
+                }
+                return menu::click_pause(host, event.screen, event.button, size);
+            }
         }
         Flow::Cancel
     }
@@ -185,7 +212,7 @@ impl Hooks for Addons {
         match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::mouse_released(mouse, size),
             Some(menu::Which::Crosshair) => crosshair::mouse_released(mouse, size),
-            None => return Flow::Continue,
+            None => return if mousetweaks::release(event.button) { Flow::Cancel } else { Flow::Continue },
         }
         Flow::Cancel
     }
@@ -196,7 +223,12 @@ impl Hooks for Addons {
         match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::mouse_dragged(mouse, size),
             Some(menu::Which::Crosshair) => crosshair::mouse_dragged(mouse, size),
-            None => return Flow::Continue,
+            None => {
+                let ours = invmenu::usable_screen(event.screen)
+                    && enabled(host, "mouse_tweaks")
+                    && invmenu::open(host).is_some_and(|open| mousetweaks::drag(host, &open, mouse));
+                return if ours { Flow::Cancel } else { Flow::Continue };
+            }
         }
         Flow::Cancel
     }
@@ -209,7 +241,14 @@ impl Hooks for Addons {
                 Flow::Cancel
             }
             Some(menu::Which::Crosshair) => Flow::Cancel,
-            None => Flow::Continue,
+            None => {
+                let ours = invmenu::usable_screen(event.screen)
+                    && enabled(host, "mouse_tweaks")
+                    && enabled(host, "wheel_tweak")
+                    && invmenu::open(host)
+                        .is_some_and(|open| mousetweaks::wheel(host, &open, event.screen.mouse, event.scroll[1] as f32));
+                if ours { Flow::Cancel } else { Flow::Continue }
+            }
         }
     }
 
@@ -255,5 +294,35 @@ impl Hooks for Addons {
     /// Si chiude una schermata: se era la cassa della morte, la freccia ha finito il suo lavoro.
     fn screen_closing(&self, host: &dyn ClientHost, _event: &mut ScreenClosingEvent<'_>) {
         deathpoint::screen_closing(host);
+        invanim::clear();
+        mousetweaks::clear();
     }
+}
+
+/// Sopra le schermate dei menu: le pile che volano, l'anteprima della divisione e i tasti.
+fn draw_inventory(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: &ScreenView<'_>) {
+    if !invmenu::usable_screen(screen) {
+        return;
+    }
+    let Some(open) = invmenu::open(host) else { return };
+    invanim::draw(host, draw, &open);
+    if enabled(host, "mouse_tweaks") {
+        mousetweaks::draw_preview(host, draw, &open);
+    }
+    if enabled(host, "inventory_sorting") {
+        invbuttons::draw(host, draw, &open, screen.mouse);
+    }
+}
+
+/// Un tasto del mouse giu' su una schermata dei menu: prima i nostri tasti, poi Mouse Tweaks.
+/// Vero = il clic e' nostro.
+fn inventory_press(host: &dyn ClientHost, screen: &ScreenView<'_>, button: i32, modifiers: u32) -> bool {
+    if !invmenu::usable_screen(screen) {
+        return false;
+    }
+    let Some(open) = invmenu::open(host) else { return false };
+    if button == 0 && enabled(host, "inventory_sorting") && invbuttons::press(host, &open, screen.mouse) {
+        return true;
+    }
+    enabled(host, "mouse_tweaks") && mousetweaks::press(host, &open, screen.mouse, button, modifiers)
 }

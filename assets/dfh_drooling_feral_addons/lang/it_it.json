@@ -52,5 +52,13 @@
   "dfh_drooling_feral_addons.crosshair.preview": "Vedi in gioco",
   "dfh_drooling_feral_addons.crosshair.brush": "Pennello",
   "dfh_drooling_feral_addons.crosshair.eraser": "Gomma",
-  "dfh_drooling_feral_addons.crosshair.invert": "Invertito, come il mirino vanilla"
+  "dfh_drooling_feral_addons.crosshair.invert": "Invertito, come il mirino vanilla",
+  "dfh_drooling_feral_addons.setting.inventory_sorting": "Tasti dell'inventario (ordina, deposita)",
+  "dfh_drooling_feral_addons.setting.mouse_tweaks": "Mouse Tweaks (trascina per spostare)",
+  "dfh_drooling_feral_addons.setting.wheel_tweak": "Rotellina sposta un oggetto alla volta",
+  "dfh_drooling_feral_addons.inv.sort": "Ordina",
+  "dfh_drooling_feral_addons.inv.deposit": "Deposita tutto",
+  "dfh_drooling_feral_addons.inv.smart_deposit": "Deposito intelligente",
+  "dfh_drooling_feral_addons.inv.restock": "Rifornisci",
+  "dfh_drooling_feral_addons.inv.extract": "Prendi tutto"
 }

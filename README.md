@@ -3,7 +3,9 @@
 Mod **solo client** per **Horizon** (Minecraft Java Edition 26.3 riscritto in Rust) di **DFH Productions**.
 
 Punto di morte, HUD info (F6), durabilità, BlockViewer esteso, tooltip e anteprima delle shulker,
-luce per gli spawn (F7), waypoint (N, `/wp`), luce piena (F8), editor dell'HUD e del mirino nel menu di pausa.
+luce per gli spawn (F7), waypoint (N, `/wp`), luce piena (F8), editor dell'HUD e del mirino nel menu di pausa,
+ordinamento di casse e inventario con i tasti accanto ai titoli (ordina, deposita, rifornisci, prendi tutto) e
+comandi del mouse per spostare gli oggetti trascinando (destro, sinistro, Shift) o con la rotellina.
 
 ## Installazione (nessun file da scaricare)
 1. Apri il **Horizon Launcher** → pagina **Mods** → **Add from GitHub**.
