@@ -1,7 +1,7 @@
 id = "dfh_drooling_feral_addons"
 name = "Drooling Feral Addons"
-version = "0.4.0"
-description = "Solo client: punto di morte, HUD info (F6), durabilita', BlockViewer esteso, tooltip migliori, luce per gli spawn (F7), editor dell'HUD e del mirino, ordinamento dell'inventario stile Quark e Mouse Tweaks."
+version = "0.5.0"
+description = "Solo client: punto di morte, HUD info (F6), durabilita', BlockViewer esteso, tooltip migliori, luce per gli spawn (F7), editor dell'HUD, del mirino e delle texture dell'HUD (Hotbar Editor), ordinamento dell'inventario stile Quark e Mouse Tweaks."
 authors = ["DFH Productions"]
 license = "MIT"
 # Una mod nativa: il launcher compila src/ sul computer del giocatore contro il gioco gia' pronto.

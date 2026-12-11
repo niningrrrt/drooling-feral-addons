@@ -13,6 +13,8 @@
 //! - **Fullbright** (tasto F8): luce piena, con la shader pack "DFH Fullbright" scelta.
 //! - **Editor dell'HUD** (tasto col logo DFH nel menu di pausa): sposta e ingrandisci i riquadri.
 //! - **Mirino** (tasto col mirino nel menu di pausa): disegna il tuo, pixel per pixel.
+//! - **Hotbar Editor** (tasto col cuore nel menu di pausa): ridisegna cuori, fame, armatura e hotbar,
+//!   cambia il colore di bolle e barra dell'esperienza; 3 preset. Diventa un resource pack vero.
 //! - **Ordinamento** (come Quark): tasti per ordinare cassa e inventario, depositare tutto,
 //!   deposito intelligente, rifornire e prendere tutto, con le pile che volano al loro posto.
 //! - **Mouse Tweaks**: trascinare col mouse per spostare, dividere e raccogliere; la rotellina
@@ -34,8 +36,13 @@ mod lightmap;
 mod lookat;
 mod menu;
 mod mousetweaks;
+mod png;
 mod shaderpack;
 mod sorting;
+mod sprite_defaults;
+mod texedit;
+mod texscreen;
+mod textures;
 mod tooltips;
 mod ui;
 mod waypoints;
@@ -51,6 +58,20 @@ pub(crate) const MOD_ID: &str = "dfh_drooling_feral_addons";
 pub fn take_return_to_pause() -> bool {
     menu::take_return_to_pause()
 }
+
+/// Per lo stesso mixin: vero = "ricarica le risorse" (come F3+T), dopo che l'editor delle texture ha
+/// scritto il resource pack `DFH Textures`. Risponde si' una volta sola.
+pub fn take_reload_textures() -> bool {
+    textures::take_reload()
+}
+
+/// Per il mixin: il nostro pack c'e' (va in cima alla lista dei pack) o no (va tolto dalla lista).
+pub fn texture_pack_on() -> bool {
+    textures::pack_on()
+}
+
+/// Per il mixin: l'id del pack nella lista dei pack del gioco (`options.txt`).
+pub const TEXTURE_PACK_ID: &str = textures::PACK_ID;
 
 #[derive(Default)]
 struct Addons;
@@ -184,6 +205,7 @@ impl Hooks for Addons {
         match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::render(host, draw, event.screen),
             Some(menu::Which::Crosshair) => crosshair::render(host, draw, event.screen),
+            Some(menu::Which::Textures) => texscreen::render(host, draw, event.screen),
             None => {
                 menu::draw_pause(host, draw, event.screen);
                 draw_inventory(host, draw, event.screen);
@@ -197,6 +219,7 @@ impl Hooks for Addons {
         match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::mouse_pressed(host, mouse, event.button),
             Some(menu::Which::Crosshair) => crosshair::mouse_pressed(host, mouse, event.button, size),
+            Some(menu::Which::Textures) => texscreen::mouse_pressed(host, mouse, event.button, event.modifiers, size),
             None => {
                 if inventory_press(host, event.screen, event.button, event.modifiers) {
                     return Flow::Cancel;
@@ -212,6 +235,7 @@ impl Hooks for Addons {
         match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::mouse_released(mouse, size),
             Some(menu::Which::Crosshair) => crosshair::mouse_released(mouse, size),
+            Some(menu::Which::Textures) => texscreen::mouse_released(host, mouse, event.button, size),
             None => return if mousetweaks::release(event.button) { Flow::Cancel } else { Flow::Continue },
         }
         Flow::Cancel
@@ -223,6 +247,7 @@ impl Hooks for Addons {
         match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::mouse_dragged(mouse, size),
             Some(menu::Which::Crosshair) => crosshair::mouse_dragged(mouse, size),
+            Some(menu::Which::Textures) => texscreen::mouse_dragged(host, mouse, event.button, size),
             None => {
                 let ours = invmenu::usable_screen(event.screen)
                     && enabled(host, "mouse_tweaks")
@@ -238,6 +263,10 @@ impl Hooks for Addons {
             Some(menu::Which::Hud) => {
                 let size = menu::screen_size();
                 hudeditor::scrolled(event.screen.mouse, event.scroll[1], size);
+                Flow::Cancel
+            }
+            Some(menu::Which::Textures) => {
+                texscreen::scrolled(host, event.screen.mouse, event.scroll[1], menu::screen_size());
                 Flow::Cancel
             }
             Some(menu::Which::Crosshair) => Flow::Cancel,
@@ -257,6 +286,7 @@ impl Hooks for Addons {
         let mine = match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::key(host, event.key),
             Some(menu::Which::Crosshair) => crosshair::key(host, event.key),
+            Some(menu::Which::Textures) => texscreen::key(host, event.key, event.modifiers),
             None => false,
         };
         if mine { Flow::Cancel } else { Flow::Continue }

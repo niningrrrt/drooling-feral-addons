@@ -151,7 +151,7 @@ pub fn gui_layer_post(host: &dyn ClientHost, event: &mut GuiLayerPostEvent<'_>) 
 // ============================================================================ l'editor
 
 /// I 16 colori di Minecraft (quelli della chat, da §0 a §f).
-const PALETTE: [u32; 16] = [
+pub(crate) const PALETTE: [u32; 16] = [
     0xFF00_0000, 0xFF00_00AA, 0xFF00_AA00, 0xFF00_AAAA, 0xFFAA_0000, 0xFFAA_00AA, 0xFFFF_AA00, 0xFFAA_AAAA,
     0xFF55_5555, 0xFF55_55FF, 0xFF55_FF55, 0xFF55_FFFF, 0xFFFF_5555, 0xFFFF_55FF, 0xFFFF_FF55, 0xFFFF_FFFF,
 ];

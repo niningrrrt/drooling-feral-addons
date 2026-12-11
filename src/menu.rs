@@ -15,13 +15,14 @@ use mod_api::client::hud_layout::Blend;
 use mod_api::*;
 
 use crate::ui::{WHITE, tr};
-use crate::{MOD_ID, crosshair, hudeditor};
+use crate::{MOD_ID, crosshair, hudeditor, texscreen};
 
 /// Quale editor.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Which {
     Hud,
     Crosshair,
+    Textures,
 }
 
 /// Cosa fare al prossimo tick.
@@ -87,6 +88,7 @@ pub fn tick(host: &mut dyn ClientHost) {
                 match which {
                     Which::Hud => hudeditor::start(host, now),
                     Which::Crosshair => crosshair::start_editor(host, now),
+                    Which::Textures => texscreen::start(host, now),
                 }
             } else {
                 RETURN_TO_PAUSE.store(true, Ordering::Relaxed);
@@ -112,26 +114,28 @@ pub fn tick(host: &mut dyn ClientHost) {
 
 // ============================================================================ tasti nel menu di pausa
 
-/// Le due caselle: `[x, y, w, h]` del tasto HUD e del tasto mirino, a sinistra di "Opzioni...".
+/// Le tre caselle: `[x, y, w, h]` dei tasti HUD, mirino e texture (cuore), a sinistra di "Opzioni...".
 /// Stessi conti del gioco (`pause_grid` di `screens.rs`): la griglia e' larga 212 e alta 166,
-/// "Opzioni..." sta in (x0 + 4, y0 + 122).
-pub(crate) fn pause_buttons(screen: [f32; 2]) -> [[f32; 4]; 2] {
+/// "Opzioni..." sta in (x0 + 4, y0 + 122). Se a sinistra non c'e' posto (schermo strettissimo) il
+/// cuore va a destra di "Apri in LAN".
+pub(crate) fn pause_buttons(screen: [f32; 2]) -> [[f32; 4]; 3] {
     let x0 = ((screen[0] - 212.0) * 0.5).floor();
     let y0 = ((screen[1] - 166.0) * 0.25).floor();
     let (x, y) = (x0 + 4.0, y0 + 122.0);
-    [[x - 24.0, y, 20.0, 20.0], [x - 48.0, y, 20.0, 20.0]]
+    let heart_x = if x - 72.0 >= 2.0 { x - 72.0 } else { x0 + 212.0 };
+    [[x - 24.0, y, 20.0, 20.0], [x - 48.0, y, 20.0, 20.0], [heart_x, y, 20.0, 20.0]]
 }
 
 fn inside(rect: [f32; 4], p: [f32; 2]) -> bool {
     p[0] >= rect[0] && p[0] < rect[0] + rect[2] && p[1] >= rect[1] && p[1] < rect[1] + rect[3]
 }
 
-/// Disegna i due tasti sopra il menu di pausa.
+/// Disegna i tre tasti sopra il menu di pausa.
 pub fn draw_pause(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: &ScreenView<'_>) {
     if screen.id != "paused" {
         return;
     }
-    let [hud, cross] = pause_buttons(draw.size());
+    let [hud, cross, tex] = pause_buttons(draw.size());
     let mouse = screen.mouse;
     let empty = Text::literal("");
     for (rect, icon, size) in [(hud, "dfh_addons/logo", 16), (cross, "dfh_addons/crosshair_icon", 15)] {
@@ -149,11 +153,26 @@ pub fn draw_pause(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: &Sc
             blend: Blend::Textured,
         }]);
     }
+    // Il cuore: proprio quello dell'HUD (vuoto sotto, pieno sopra), cosi' si vede anche quello scelto da te.
+    let _ = draw.widget_button(tex, &empty, true, inside(tex, mouse));
+    let heart = |sprite: &'static str| GuiDraw::Sprite {
+        sprite: sprite.into(),
+        x: tex[0] as i32 + 1,
+        y: tex[1] as i32 + 2,
+        w: 18,
+        h: 18,
+        region: None,
+        color: WHITE,
+        blend: Blend::Textured,
+    };
+    let _ = draw.gui_paint(&[heart("hud/heart/container"), heart("hud/heart/full")]);
     // Il suggerimento, come i tasti a icona del gioco.
     if inside(hud, mouse) {
         let _ = draw.gui_tooltip(&[Text::literal(tr(host, "editor.hud", "Edit HUD"))], mouse);
     } else if inside(cross, mouse) {
         let _ = draw.gui_tooltip(&[Text::literal(tr(host, "editor.crosshair", "Edit crosshair"))], mouse);
+    } else if inside(tex, mouse) {
+        let _ = draw.gui_tooltip(&[Text::literal(tr(host, "editor.textures", "Hotbar Editor (HUD textures)"))], mouse);
     }
 }
 
@@ -162,11 +181,13 @@ pub fn click_pause(host: &dyn ClientHost, screen: &ScreenView<'_>, button: i32, 
     if screen.id != "paused" || button != 0 {
         return Flow::Continue;
     }
-    let [hud, cross] = pause_buttons(size);
+    let [hud, cross, tex] = pause_buttons(size);
     let which = if inside(hud, screen.mouse) {
         Which::Hud
     } else if inside(cross, screen.mouse) {
         Which::Crosshair
+    } else if inside(tex, screen.mouse) {
+        Which::Textures
     } else {
         return Flow::Continue;
     };
@@ -204,9 +225,12 @@ mod tests {
     #[test]
     fn tasti_a_sinistra_di_opzioni() {
         // 427x240 (GUI 4 a 1708x960): x0 = 107, y0 = 18, "Opzioni..." in (111, 140).
-        let [hud, cross] = pause_buttons([427.0, 240.0]);
+        let [hud, cross, tex] = pause_buttons([427.0, 240.0]);
         assert_eq!(hud, [87.0, 140.0, 20.0, 20.0]);
         assert_eq!(cross, [63.0, 140.0, 20.0, 20.0]);
+        assert_eq!(tex, [39.0, 140.0, 20.0, 20.0]);
+        // Schermo stretto (320): il cuore va a destra della riga.
+        assert_eq!(pause_buttons([320.0, 240.0])[2][0], 266.0);
     }
 
     #[test]
