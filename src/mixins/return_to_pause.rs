@@ -1,4 +1,26 @@
 fn dfh_addons_return_to_pause(game: &mut Game<'_>) {
+    // F8: la shader pack si sceglie solo se F8 serve (il gioco segue la scelta da solo).
+    let ours = ::mod_dfh_drooling_feral_addons::SHADER_PACK;
+    let pick = &game.settings.horizon.shader_pack;
+    // Il menu del gioco salva la nostra come "horizon:<id della pack>", il mixin come nome della cartella.
+    let mine = pick == ours || pick == "horizon:dfh_fullbright";
+    let other = !pick.is_empty() && !mine;
+    let wanted = ::mod_dfh_drooling_feral_addons::fullbright_wanted();
+    ::mod_dfh_drooling_feral_addons::set_other_shader_pack(other);
+    if !other && mine != wanted {
+        game.settings.horizon.shader_pack = if wanted { ours.to_string() } else { ::std::string::String::new() };
+        game.settings.save(&crate::game::Game::options_path());
+    }
+    // 0) La vita della creatura nel mirino, per il riquadro della mod (l'API non la da' al client).
+    let health = match game.crosshair_target() {
+        Some(::mod_api::CrosshairTarget::Entity { entity, .. }) => game
+            .mobs
+            .iter()
+            .find(|mob| mob.id == entity.id())
+            .map(|mob| (mob.health, ::horizon_client::mobs::finalize::max_health(mob))),
+        _ => None,
+    };
+    ::mod_dfh_drooling_feral_addons::set_target_health(health);
     // Mixin del CLIENT, all'inizio di `seat_own_stands` (a ogni tick del giocatore di questo PC).
     //
     // 1) L'editor delle texture ha scritto (o tolto) il resource pack "DFH Textures": lo mettiamo in

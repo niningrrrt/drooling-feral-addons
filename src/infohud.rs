@@ -1,30 +1,15 @@
 //! HUD info: in alto a sinistra coordinate, direzione, dimensione, giorno e ora.
-//! F6 lo mostra e lo nasconde. Quando c'e' la schermata F3 (che usa lo stesso angolo) si toglie.
-
-use std::sync::atomic::{AtomicBool, Ordering};
+//! Si toglie con la X nell'editor dell'HUD. Quando c'e' la schermata F3 (che usa lo stesso angolo) si toglie.
 
 use mod_api::prelude::*;
 use mod_api::*;
 
 use crate::layout::{self, Layout};
 use crate::ui::{self, GRAY, Panel, WHITE, tr};
-use crate::{MOD_ID, enabled};
-
-/// Se il riquadro e' visibile (F6 lo cambia). Parte acceso.
-///
-/// CONCETTO RUST - `AtomicBool`: un vero/falso globale che si puo' leggere e scrivere da piu'
-/// parti senza `Mutex`, perche' l'operazione e' una sola e indivisibile.
-static VISIBLE: AtomicBool = AtomicBool::new(true);
-
-/// A ogni tick: ogni pressione di F6 inverte la visibilita'.
-pub fn tick(host: &mut dyn ClientHost) {
-    while host.consume_click(MOD_ID, "info_hud") {
-        VISIBLE.fetch_xor(true, Ordering::Relaxed);
-    }
-}
+use crate::enabled;
 
 pub fn draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, corners: &mut Corners, layout: &Layout) {
-    if !enabled(host, "info_hud") || !VISIBLE.load(Ordering::Relaxed) {
+    if !enabled(host, "info_hud") {
         return;
     }
     // F3 aperto: le stesse informazioni le mostra gia' lui (e l'angolo in alto a sinistra e' suo).

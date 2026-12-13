@@ -66,6 +66,8 @@ pub fn text_box_size(draw: &dyn DrawContext, lines: &[(String, u32)]) -> [f32; 2
 pub enum Piece {
     Text { at: [f32; 2], text: String, color: u32, italic: bool },
     Stack { at: [f32; 2], stack: ItemStack, size: f32 },
+    /// Uno sprite dell'HUD (i cuori), 9x9.
+    Sprite { at: [f32; 2], sprite: &'static str },
     /// La freccia del punto di morte: 0 gradi = dritta in su.
     Arrow { center: [f32; 2], degrees: f32, color: u32 },
 }
@@ -119,6 +121,18 @@ impl Panel {
             }
         }
         for piece in &self.pieces {
+            if let Piece::Sprite { at: [x, y], sprite } = piece {
+                ops.push(GuiDraw::Sprite {
+                    sprite: (*sprite).into(),
+                    x: x.round() as i32,
+                    y: y.round() as i32,
+                    w: 9,
+                    h: 9,
+                    region: None,
+                    color: WHITE,
+                    blend: Blend::Textured,
+                });
+            }
             if let Piece::Text { at: [x, y], text, color, italic } = piece {
                 let mut line = Text::literal(text.clone());
                 if *italic {
@@ -147,7 +161,7 @@ impl Panel {
                     });
                     draw.quad(points, *color);
                 }
-                Piece::Text { .. } => {}
+                Piece::Text { .. } | Piece::Sprite { .. } => {}
             }
         }
     }
@@ -179,6 +193,9 @@ pub fn show(
     panel: &Panel,
     default: impl FnOnce([f32; 2]) -> Option<[f32; 2]>,
 ) {
+    if layout.is_hidden(id) {
+        return;
+    }
     let (at, scale) = match layout.get(id) {
         Some(place) => (layout::top_left(place, panel.size, draw.size()), place.scale),
         None => match default(panel.size) {

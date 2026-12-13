@@ -2,15 +2,17 @@
 //! che il BlockViewer non dice.
 //! - Blocchi: quanto e' cresciuta una pianta, e l'attrezzo giusto per romperlo (verde se ce l'hai
 //!   in mano, rosso se quello in mano non basta).
-//! - Creature: nome e distanza. La vita no: il gioco non la manda al client per le creature
-//!   (solo la tua), quindi una mod solo client non puo' leggerla.
+//! - Creature: nome e vita in cuori. L'API delle mod non da' la vita delle creature al client:
+//!   ce la passa il mixin `return_to_pause`, che la legge dal gioco a ogni tick.
+
+use std::sync::Mutex;
 
 use mod_api::prelude::*;
 use mod_api::*;
 
 use crate::enabled;
 use crate::layout::{self, Layout};
-use crate::ui::{self, GOLD, GRAY, GREEN, Panel, RED, WHITE, tr};
+use crate::ui::{self, GOLD, GRAY, GREEN, Panel, Piece, RED, WHITE, tr};
 
 /// Dove finisce in basso il riquadro della Drooling Feral (in alto a 4 pixel, alto 28).
 const BELOW_BLOCKVIEWER: f32 = 36.0;
@@ -23,17 +25,21 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, layout: &Layout) 
     if !enabled(host, "block_info") || !host.playing() {
         return;
     }
-    let (lines, under_blockviewer) = match host.crosshair_target() {
+    let (panel, under_blockviewer) = match host.crosshair_target() {
         Some(CrosshairTarget::Block { state, .. }) => {
-            (block_lines(host, state), host.is_loaded("dfh_drooling_feral"))
+            let lines = block_lines(host, state);
+            if lines.is_empty() {
+                return;
+            }
+            let under = host.is_loaded("dfh_drooling_feral") && !layout.is_hidden(layout::BLOCKVIEWER);
+            (Panel::lines(draw, &lines), under)
         }
-        Some(CrosshairTarget::Entity { entity, .. }) => (entity_lines(host, entity), false),
+        Some(CrosshairTarget::Entity { entity, .. }) => match entity_panel(host, draw, entity) {
+            Some(panel) => (panel, false),
+            None => return,
+        },
         _ => return,
     };
-    if lines.is_empty() {
-        return;
-    }
-    let panel = Panel::lines(draw, &lines);
     let screen = draw.size();
     ui::show(draw, layout, layout::LOOKAT, &panel, |[w, _]| {
         // Sotto il BlockViewer, anche se il giocatore l'ha spostato (alto 28 alla grandezza 1).
@@ -53,18 +59,16 @@ pub fn editor_panel(host: &dyn ClientHost, draw: &dyn DrawContext) -> Option<Pan
     if !enabled(host, "block_info") {
         return None;
     }
-    let lines = match host.crosshair_target() {
+    let mut lines = match host.crosshair_target() {
+        Some(CrosshairTarget::Entity { entity, .. }) => return entity_panel(host, draw, entity),
         Some(CrosshairTarget::Block { state, .. }) => block_lines(host, state),
-        Some(CrosshairTarget::Entity { entity, .. }) => entity_lines(host, entity),
         _ => Vec::new(),
     };
-    let lines = if lines.is_empty() {
+    if lines.is_empty() {
         let label = tr(host, "look.tool", "Tool");
         let tool = tr(host, "look.tool.pickaxe", "Pickaxe");
-        vec![(format!("{label}: {tool}"), GRAY)]
-    } else {
-        lines
-    };
+        lines.push((format!("{label}: {tool}"), GRAY));
+    }
     Some(Panel::lines(draw, &lines))
 }
 
@@ -174,14 +178,43 @@ fn held_tool_fits(host: &dyn ClientHost, block: BlockKey, tool_key: &str) -> Opt
 
 // ============================================================================ creature
 
-fn entity_lines(host: &dyn ClientHost, entity: EntityRef) -> Vec<(String, u32)> {
-    let Some(name) = entity.name(host) else { return Vec::new() };
-    let mut lines = vec![(name, WHITE)];
-    if let (Some(me), Some(it)) = (ui::player_position(host), entity.position(host)) {
-        let d = ((me[0] - it[0]).powi(2) + (me[1] - it[1]).powi(2) + (me[2] - it[2]).powi(2)).sqrt();
-        lines.push((format!("{d:.1} m"), GRAY));
+/// La vita della creatura nel mirino (attuale, massima), scritta dal mixin a ogni tick.
+static HEALTH: Mutex<Option<(f32, f32)>> = Mutex::new(None);
+
+pub fn set_health(health: Option<(f32, f32)>) {
+    if let Ok(mut slot) = HEALTH.lock() {
+        *slot = health;
     }
-    lines
+}
+
+/// Oltre tanti cuori (40 punti vita) si scrive il numero: il Warden ne avrebbe 250.
+const MAX_HEARTS: u32 = 20;
+
+/// Nome, e sotto i cuori come i tuoi (10 per riga).
+fn entity_panel(host: &dyn ClientHost, draw: &dyn DrawContext, entity: EntityRef) -> Option<Panel> {
+    let name = entity.name(host)?;
+    let health = HEALTH.lock().ok().and_then(|slot| *slot);
+    let mut panel = Panel::lines(draw, &[(name, WHITE)]);
+    let Some((now, max)) = health else { return Some(panel) };
+    let (points, hearts) = (now.ceil().max(0.0) as u32, (max / 2.0).ceil() as u32);
+    if hearts > MAX_HEARTS {
+        let text = format!("\u{2764} {points} / {}", max.ceil() as u32);
+        panel.size[0] = panel.size[0].max(draw.text_width(&text) + 2.0 * ui::PADDING);
+        panel.pieces.push(Piece::Text { at: [ui::PADDING, ui::PADDING + ui::LINE], text, color: RED, italic: false });
+        panel.size[1] += ui::LINE;
+        return Some(panel);
+    }
+    for i in 0..hearts {
+        let at = [ui::PADDING + (i % 10) as f32 * 8.0, ui::PADDING + ui::LINE + (i / 10) as f32 * 9.0];
+        panel.pieces.push(Piece::Sprite { at, sprite: "hud/heart/container" });
+        if points > i * 2 {
+            let sprite = if points == i * 2 + 1 { "hud/heart/half" } else { "hud/heart/full" };
+            panel.pieces.push(Piece::Sprite { at, sprite });
+        }
+    }
+    panel.size[0] = panel.size[0].max(hearts.min(10) as f32 * 8.0 + 1.0 + 2.0 * ui::PADDING);
+    panel.size[1] += hearts.div_ceil(10) as f32 * 9.0 + 1.0;
+    Some(panel)
 }
 
 #[cfg(test)]

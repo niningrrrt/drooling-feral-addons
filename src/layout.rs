@@ -40,17 +40,23 @@ pub struct Place {
 pub struct Layout {
     pub background: bool,
     pub places: Vec<(String, Place)>,
+    /// I riquadri tolti con la X (riga `hidden <nome>`).
+    pub hidden: Vec<String>,
 }
 
 impl Default for Layout {
     fn default() -> Self {
-        Self { background: true, places: Vec::new() }
+        Self { background: true, places: Vec::new(), hidden: Vec::new() }
     }
 }
 
 impl Layout {
     pub fn get(&self, id: &str) -> Option<Place> {
         self.places.iter().find(|(key, _)| key == id).map(|(_, place)| *place)
+    }
+
+    pub fn is_hidden(&self, id: &str) -> bool {
+        self.hidden.iter().any(|key| key == id)
     }
 
     pub fn set(&mut self, id: &str, place: Place) {
@@ -69,6 +75,7 @@ impl Layout {
             let words: Vec<&str> = line.split_whitespace().collect();
             match words.as_slice() {
                 ["background", value] => layout.background = *value != "false",
+                ["hidden", id] if ELEMENTS.contains(id) => layout.hidden.push(id.to_string()),
                 [id, cx, cy, scale] if ELEMENTS.contains(id) => {
                     if let (Ok(cx), Ok(cy), Ok(scale)) = (cx.parse::<f32>(), cy.parse::<f32>(), scale.parse::<f32>()) {
                         if cx.is_finite() && cy.is_finite() && scale.is_finite() {
@@ -91,6 +98,9 @@ impl Layout {
     pub fn to_text(&self) -> String {
         let mut text = String::from("# Drooling Feral Addons - posizione dei riquadri dell'HUD\n");
         text.push_str(&format!("background {}\n", self.background));
+        for id in &self.hidden {
+            text.push_str(&format!("hidden {id}\n"));
+        }
         for (id, p) in &self.places {
             text.push_str(&format!("{id} {:.4} {:.4} {:.2}\n", p.cx, p.cy, p.scale));
         }
@@ -152,7 +162,8 @@ mod tests {
 
     #[test]
     fn il_file_torna_uguale() {
-        let mut layout = Layout { background: false, places: Vec::new() };
+        let mut layout = Layout { background: false, ..Layout::default() };
+        layout.hidden.push(DEATH.to_string());
         layout.set(INFO, Place { cx: 0.25, cy: 0.5, scale: 1.5 });
         layout.set(BLOCKVIEWER, Place { cx: 0.5, cy: 0.1, scale: 0.75 });
         assert_eq!(Layout::parse(&layout.to_text()), layout);

@@ -3,15 +3,15 @@
 //! Le aggiunte alla Drooling Feral Mod, tutte **solo client** (il server non deve averle):
 //! - **Punto di morte**: freccia e distanza verso la tua ultima morte (la cassa della Drooling
 //!   Feral). Sparisce quando apri e svuoti la cassa, o quando la rompi.
-//! - **HUD info** (tasto F6): coordinate, direzione, dimensione, giorno e ora.
+//! - **HUD info**: coordinate, direzione, dimensione, giorno e ora.
 //! - **Durabilita'**: armatura e oggetti in mano, con un avviso quando stanno per rompersi.
 //! - **BlockViewer esteso**: sotto il riquadro della Drooling Feral, crescita delle piante e
-//!   attrezzo giusto per il blocco; per le creature, nome e distanza.
+//!   attrezzo giusto per il blocco; per le creature, nome e vita (cuori).
 //! - **Tooltip**: durabilita' e valori del cibo, e l'anteprima a griglia delle shulker box.
 //! - **Luce per gli spawn** (tasto F7): segna i blocchi dove possono nascere i mostri.
 //! - **Waypoint** (tasto N, comandi `/wp`): punti tuoi con nome, etichetta e raggio colorato.
-//! - **Fullbright** (tasto F8): luce piena, con la shader pack "DFH Fullbright" scelta.
-//! - **Editor dell'HUD** (tasto col logo DFH nel menu di pausa): sposta e ingrandisci i riquadri.
+//! - **Fullbright** (tasto F8): luce piena; la shader pack "DFH Fullbright" si sceglie da sola al primo F8.
+//! - **Editor dell'HUD** (tasto col logo DFH nel menu di pausa): sposta, ingrandisci, togli (X) e rimetti (Reset UI) i riquadri.
 //! - **Mirino** (tasto col mirino nel menu di pausa): disegna il tuo, pixel per pixel.
 //! - **Hotbar Editor** (tasto col cuore nel menu di pausa): ridisegna cuori, fame, armatura e hotbar,
 //!   cambia il colore di bolle e barra dell'esperienza; 3 preset. Diventa un resource pack vero.
@@ -73,6 +73,24 @@ pub fn texture_pack_on() -> bool {
 /// Per il mixin: l'id del pack nella lista dei pack del gioco (`options.txt`).
 pub const TEXTURE_PACK_ID: &str = textures::PACK_ID;
 
+/// Per il mixin: la vita (attuale, massima) della creatura nel mirino, `None` se non ce n'e' una.
+pub fn set_target_health(health: Option<(f32, f32)>) {
+    lookat::set_health(health);
+}
+
+/// Per il mixin: F8 e' acceso? (allora la shader pack va scelta, se no tolta).
+pub fn fullbright_wanted() -> bool {
+    fullbright::wanted()
+}
+
+/// Per il mixin: il giocatore ha scelto un'altra shader pack.
+pub fn set_other_shader_pack(other: bool) {
+    fullbright::set_other_pack(other);
+}
+
+/// Per il mixin: il nome della nostra shader pack.
+pub const SHADER_PACK: &str = shaderpack::PACK;
+
 #[derive(Default)]
 struct Addons;
 
@@ -99,13 +117,8 @@ pub(crate) fn enabled(host: &dyn ClientHost, key: &str) -> bool {
 
 #[mod_api::horizon_mod]
 impl Hooks for Addons {
-    /// All'avvio: i quattro tasti (si cambiano in Opzioni > Controlli) e le impostazioni.
+    /// All'avvio: i tre tasti (si cambiano in Opzioni > Controlli) e le impostazioni.
     fn register(&self, r: &mut dyn Registrar, _cx: &RegistrationContext) {
-        r.register_key_mapping(
-            KeyRegistration::new("info_hud", "key.keyboard.f6")
-                .label("key.dfh_drooling_feral_addons.info_hud")
-                .context(KeyConflictContext::InGame),
-        );
         r.register_key_mapping(
             KeyRegistration::new("light_overlay", "key.keyboard.f7")
                 .label("key.dfh_drooling_feral_addons.light_overlay")
@@ -137,14 +150,13 @@ impl Hooks for Addons {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         // Una volta per avvio: la shader pack di F8 nella cartella shaderpacks del gioco.
         shaderpack::install(host);
-        infohud::tick(host);
         lightmap::tick(host);
         deathpoint::tick(host);
         waypoints::tick(host);
         fullbright::tick(host);
     }
 
-    /// A ogni fotogramma con una shader pack attiva: se la "DFH Fullbright" deve far luce piena.
+    /// Accende o spegne la luce nella shader pack di F8.
     fn shader_params(&self, host: &dyn ClientHost, event: &mut ShaderParamsEvent<'_>) {
         fullbright::shader_params(host, event);
     }

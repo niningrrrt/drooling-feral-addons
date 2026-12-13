@@ -1,19 +1,13 @@
 //! Durabilita': in basso a destra l'armatura e gli oggetti in mano che si consumano, con l'icona e
-//! quanto resta (verde, giallo, rosso). Quando qualcosa sta per rompersi, sopra la hotbar lampeggia
-//! un avviso col suo nome.
+//! quanto resta (verde, giallo, rosso).
 
 use mod_api::prelude::*;
 use mod_api::*;
 
 use crate::enabled;
 use crate::layout::{self, Layout};
-use crate::ui::{self, Panel, Piece, RED, tr};
+use crate::ui::{self, Panel, Piece};
 
-/// Sotto questa frazione (10%) l'oggetto "sta per rompersi".
-const WARN_FRACTION: f32 = 0.10;
-/// ...ma solo se restano al massimo tanti usi: un elmo di cuoio al 10% ha 5 usi, un piccone di
-/// netherite 203, e quello non e' un'emergenza.
-const WARN_USES: u32 = 30;
 /// Lato dell'icona, e altezza di una riga.
 const ICON: f32 = 16.0;
 const ROW: f32 = 17.0;
@@ -40,9 +34,6 @@ impl Worn {
         self.left as f32 / self.max as f32
     }
 
-    fn about_to_break(&self) -> bool {
-        self.fraction() <= WARN_FRACTION && self.left <= WARN_USES
-    }
 }
 
 pub fn draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, corners: &mut Corners, layout: &Layout) {
@@ -64,17 +55,6 @@ pub fn draw(host: &dyn ClientHost, draw: &mut dyn DrawContext, corners: &mut Cor
         let (x, y) = corners.place(Corner::BottomRight, w, h);
         Some([x, y])
     });
-
-    // --- l'avviso: acceso mezzo secondo si', mezzo no.
-    if let Some(item) = worn.iter().find(|item| item.about_to_break()) {
-        if host.millis() / 500 % 2 == 0 {
-            let name = host.hover_name(&item.stack);
-            let text = format!("! {name} {} !", tr(host, "durability.breaking", "is about to break"));
-            let [screen_w, screen_h] = draw.size();
-            let x = ((screen_w - draw.text_width(&text)) / 2.0).floor();
-            draw.text(&text, [x, screen_h - 72.0], RED, true);
-        }
-    }
 }
 
 /// Il riquadro: una riga per oggetto, icona e usi rimasti (verde, giallo, rosso).

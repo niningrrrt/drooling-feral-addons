@@ -2,6 +2,7 @@
 //! chiari solo i riquadri delle mod DFH. Si trascinano per spostarli; si ingrandiscono tirando
 //! l'angolino in basso a destra o con la rotella. INVIO salva e torna al menu di pausa, ESC
 //! torna indietro senza salvare. La casella "Sfondo" accende o spegne lo sfondo dei riquadri.
+//! La X rossa toglie un riquadro, "Reset UI" li rimette tutti al loro posto.
 
 use std::sync::Mutex;
 
@@ -40,6 +41,7 @@ struct Editor {
     rects: Vec<(&'static str, [f32; 4])>,
     grab: Option<(&'static str, Grab)>,
     checkbox: [f32; 4],
+    reset: [f32; 4],
     snapped: bool,
 }
 
@@ -54,6 +56,7 @@ pub fn start(host: &dyn ClientHost, now: u64) {
         rects: Vec::new(),
         grab: None,
         checkbox: [0.0; 4],
+        reset: [0.0; 4],
         snapped: false,
     };
     if let Ok(mut slot) = EDITOR.lock() {
@@ -204,6 +207,21 @@ fn handle_rect(rect: [f32; 4]) -> [f32; 4] {
     [rect[0] + rect[2] - HANDLE + 2.0, rect[1] + rect[3] - HANDLE + 2.0, HANDLE, HANDLE]
 }
 
+/// La X: un pallino rosso 7x7 sull'angolo in alto a destra.
+fn close_rect(rect: [f32; 4]) -> [f32; 4] {
+    [(rect[0] + rect[2] - 4.0).floor(), (rect[1] - 3.0).floor(), 7.0, 7.0]
+}
+
+fn paint_close(draw: &mut dyn DrawContext, r: [f32; 4]) {
+    let [x, y, ..] = r;
+    draw.fill([x + 2.0, y, 3.0, 7.0], 0xFFDD_2222);
+    draw.fill([x, y + 2.0, 7.0, 3.0], 0xFFDD_2222);
+    draw.fill([x + 1.0, y + 1.0, 5.0, 5.0], 0xFFDD_2222);
+    for (dx, dy) in [(2.0, 2.0), (4.0, 2.0), (3.0, 3.0), (2.0, 4.0), (4.0, 4.0)] {
+        draw.fill([x + dx, y + dy, 1.0, 1.0], WHITE);
+    }
+}
+
 fn outline(draw: &mut dyn DrawContext, r: [f32; 4], color: u32) {
     draw.fill([r[0] - 1.0, r[1] - 1.0, r[2] + 2.0, 1.0], color);
     draw.fill([r[0] - 1.0, r[1] + r[3], r[2] + 2.0, 1.0], color);
@@ -227,33 +245,7 @@ pub fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: &Screen
 
     // --- un riquadro preso: lo spostiamo o ridimensioniamo dove sta il mouse.
     editor.snapped = false;
-    if let Some((id, grab)) = editor.grab {
-        if let (Some(panel), Some(rect)) = (panel(host, draw, id), editor.rect(id)) {
-            let place = editor.shown(id, panel.size, size);
-            let next = match grab {
-                Grab::Move(offset) => {
-                    let mut x = mouse[0] - offset[0];
-                    // Vicino al centro dello schermo si aggancia (con la riga guida).
-                    if ((x + rect[2] / 2.0) - w / 2.0).abs() <= SNAP {
-                        x = (w - rect[2]) / 2.0;
-                        editor.snapped = true;
-                    }
-                    let y = mouse[1] - offset[1];
-                    layout::place_of([x, y, rect[2], rect[3]], place.scale, size)
-                }
-                Grab::Resize => {
-                    let sx = (mouse[0] - rect[0]) / panel.size[0].max(1.0);
-                    let sy = (mouse[1] - rect[1]) / panel.size[1].max(1.0);
-                    let scale = ((sx + sy) / 2.0 * 20.0).round() / 20.0;
-                    let scale = scale.clamp(MIN_SCALE, MAX_SCALE);
-                    // L'angolo in alto a sinistra resta fermo.
-                    let grown = [rect[0], rect[1], panel.size[0] * scale, panel.size[1] * scale];
-                    layout::place_of(grown, scale, size)
-                }
-            };
-            editor.set_shown(id, next);
-        }
-    }
+    editor.drag_to(mouse, size);
 
     // --- la riga guida al centro, mentre e' agganciato.
     if editor.snapped {
@@ -291,10 +283,30 @@ pub fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: &Screen
     }]);
     draw.text(&label, [checkbox[0] + BOX + 4.0, checkbox[1] + 5.0], fade(0xFFE0_E0E0, shown), true);
 
+    // --- "Reset UI", sotto la casella.
+    editor.reset = [((w - 80.0) / 2.0).floor(), checkbox[1] + BOX + 4.0, 80.0, 20.0];
+    let [bx, by, bw, bh] = editor.reset;
+    let button = if contains(editor.reset, mouse) { "widget/button_highlighted" } else { "widget/button" };
+    let _ = draw.gui_paint(&[GuiDraw::Sprite {
+        sprite: button.into(),
+        x: bx as i32,
+        y: by as i32,
+        w: bw as i32,
+        h: bh as i32,
+        region: None,
+        color: fade(WHITE, shown),
+        blend: Blend::Textured,
+    }]);
+    let reset = "Reset UI";
+    draw.text(reset, [(bx + (bw - draw.text_width(reset)) / 2.0).floor(), by + 6.0], fade(WHITE, shown), true);
+
     // --- i riquadri, chiari sopra lo scuro, con un piccolo "pop" all'apertura.
     let mut rects = Vec::new();
     let hovered = editor.grab.map(|(id, _)| id).or_else(|| editor.under(mouse));
     for id in ELEMENTS {
+        if editor.layout.is_hidden(id) {
+            continue;
+        }
         let Some(panel) = panel(host, draw, id) else { continue };
         let place = editor.shown(id, panel.size, size);
         let at = layout::top_left(place, panel.size, size);
@@ -316,6 +328,7 @@ pub fn render(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: &Screen
         let handle = handle_rect(rect);
         let handle_color = if contains(grow(handle, 1.0), mouse) || active { WHITE } else { fade(WHITE, 0.5 * shown) };
         draw.fill(handle, handle_color);
+        paint_close(draw, close_rect(rect));
         rects.push((id, rect));
     }
     editor.rects = rects;
@@ -331,6 +344,21 @@ pub fn mouse_pressed(host: &dyn ClientHost, mouse: [f32; 2], button: i32) {
     }
     if contains(editor.checkbox, mouse) {
         editor.layout.background = !editor.layout.background;
+        menu::click_sound(host);
+        return;
+    }
+    if contains(editor.reset, mouse) {
+        editor.layout = Layout::default();
+        editor.shown.clear();
+        editor.touched.clear();
+        editor.rects.clear();
+        menu::click_sound(host);
+        return;
+    }
+    // La X ha la precedenza sul trascinamento (il pallino sporge un po' dal riquadro).
+    if let Some(&(id, _)) = editor.rects.iter().rev().find(|(_, r)| contains(close_rect(*r), mouse)) {
+        editor.layout.hidden.push(id.to_string());
+        editor.rects.retain(|(key, _)| *key != id);
         menu::click_sound(host);
         return;
     }
@@ -413,6 +441,7 @@ mod tests {
             rects: Vec::new(),
             grab: None,
             checkbox: [0.0; 4],
+            reset: [0.0; 4],
             snapped: false,
         };
         // Solo guardato: niente cambia.
