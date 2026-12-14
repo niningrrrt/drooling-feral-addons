@@ -10,7 +10,7 @@
 //! - **Tooltip**: durabilita' e valori del cibo, e l'anteprima a griglia delle shulker box.
 //! - **Luce per gli spawn** (tasto F7): segna i blocchi dove possono nascere i mostri.
 //! - **Waypoint** (tasto N, comandi `/wp`): punti tuoi con nome, etichetta e raggio colorato.
-//! - **Fullbright** (tasto F8): luce piena; la shader pack "DFH Fullbright" si sceglie da sola al primo F8.
+//! - **Correzioni grafiche** (una volta): niente generazione di fotogrammi, illuminazione morbida.
 //! - **Editor dell'HUD** (tasto col logo DFH nel menu di pausa): sposta, ingrandisci, togli (X) e rimetti (Reset UI) i riquadri.
 //! - **Mirino** (tasto col mirino nel menu di pausa): disegna il tuo, pixel per pixel.
 //! - **Hotbar Editor** (tasto col cuore nel menu di pausa): ridisegna cuori, fame, armatura e hotbar,
@@ -25,7 +25,7 @@
 mod crosshair;
 mod deathpoint;
 mod durability;
-mod fullbright;
+mod graphicsfix;
 mod hudeditor;
 mod infohud;
 mod invanim;
@@ -37,7 +37,6 @@ mod lookat;
 mod menu;
 mod mousetweaks;
 mod png;
-mod shaderpack;
 mod sorting;
 mod sprite_defaults;
 mod texedit;
@@ -78,24 +77,19 @@ pub fn set_target_health(health: Option<(f32, f32)>) {
     lookat::set_health(health);
 }
 
-/// Per il mixin: F8 e' acceso? (allora la shader pack va scelta, se no tolta).
-pub fn fullbright_wanted() -> bool {
-    fullbright::wanted()
+/// Per il mixin: vero una volta sola = "correggi la grafica" (vedi graphicsfix.rs).
+pub fn take_graphics_fix() -> bool {
+    graphicsfix::take()
 }
 
-/// Per il mixin: il giocatore ha scelto un'altra shader pack.
-pub fn set_other_shader_pack(other: bool) {
-    fullbright::set_other_pack(other);
-}
-
-/// Per il mixin: il nome della nostra shader pack.
-pub const SHADER_PACK: &str = shaderpack::PACK;
+/// Per il mixin: il nome della vecchia shader pack di F8, da togliere dalle impostazioni.
+pub const OLD_SHADER_PACK: &str = graphicsfix::OLD_PACK;
 
 #[derive(Default)]
 struct Addons;
 
 /// Le impostazioni (Opzioni > Mod > Drooling Feral Addons): una per meccanica, tutte accese.
-const SETTINGS: [&str; 12] = [
+const SETTINGS: [&str; 11] = [
     "death_waypoint",
     "waypoints",
     "info_hud",
@@ -104,7 +98,6 @@ const SETTINGS: [&str; 12] = [
     "tooltips",
     "shulker_preview",
     "light_overlay",
-    "fullbright",
     "inventory_sorting",
     "mouse_tweaks",
     "wheel_tweak",
@@ -129,11 +122,6 @@ impl Hooks for Addons {
                 .label("key.dfh_drooling_feral_addons.add_waypoint")
                 .context(KeyConflictContext::InGame),
         );
-        r.register_key_mapping(
-            KeyRegistration::new("fullbright", "key.keyboard.f8")
-                .label("key.dfh_drooling_feral_addons.fullbright")
-                .context(KeyConflictContext::InGame),
-        );
         // La griglia delle shulker box sta dentro il loro tooltip: un pezzo su tutte le shulker box.
         r.attach_item_part_tag(
             "minecraft:shulker_boxes",
@@ -148,17 +136,11 @@ impl Hooks for Addons {
 
     /// 20 volte al secondo: i tasti premuti, il punto di morte e la mappa della luce.
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
-        // Una volta per avvio: la shader pack di F8 nella cartella shaderpacks del gioco.
-        shaderpack::install(host);
+        // Una volta per avvio: correzioni grafiche e pulizia della vecchia shader pack.
+        graphicsfix::check(host);
         lightmap::tick(host);
         deathpoint::tick(host);
         waypoints::tick(host);
-        fullbright::tick(host);
-    }
-
-    /// Accende o spegne la luce nella shader pack di F8.
-    fn shader_params(&self, host: &dyn ClientHost, event: &mut ShaderParamsEvent<'_>) {
-        fullbright::shader_params(host, event);
     }
 
     /// L'HUD (non con F1): i riquadri negli angoli e quello sotto il BlockViewer.

@@ -1,15 +1,16 @@
 fn dfh_addons_return_to_pause(game: &mut Game<'_>) {
-    // F8: la shader pack si sceglie solo se F8 serve (il gioco segue la scelta da solo).
-    let ours = ::mod_dfh_drooling_feral_addons::SHADER_PACK;
+    // La shader pack di F8 non esiste piu': se era scelta, torna "nessuna".
     let pick = &game.settings.horizon.shader_pack;
-    // Il menu del gioco salva la nostra come "horizon:<id della pack>", il mixin come nome della cartella.
-    let mine = pick == ours || pick == "horizon:dfh_fullbright";
-    let other = !pick.is_empty() && !mine;
-    let wanted = ::mod_dfh_drooling_feral_addons::fullbright_wanted();
-    ::mod_dfh_drooling_feral_addons::set_other_shader_pack(other);
-    if !other && mine != wanted {
-        game.settings.horizon.shader_pack = if wanted { ours.to_string() } else { ::std::string::String::new() };
+    if pick == ::mod_dfh_drooling_feral_addons::OLD_SHADER_PACK || pick == "horizon:dfh_fullbright" {
+        game.settings.horizon.shader_pack = ::std::string::String::new();
         game.settings.save(&crate::game::Game::options_path());
+    }
+    // Correzioni grafiche, una volta sola (FPS e luce a cubi).
+    if ::mod_dfh_drooling_feral_addons::take_graphics_fix() {
+        game.settings.horizon.frame_generation = ::horizon_client::graphics::FrameGeneration::Off;
+        game.settings.smooth_lighting = true;
+        game.settings.save(&crate::game::Game::options_path());
+        game.apply_settings();
     }
     // 0) La vita della creatura nel mirino, per il riquadro della mod (l'API non la da' al client).
     let health = match game.crosshair_target() {

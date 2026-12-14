@@ -1,6 +1,6 @@
 id = "dfh_drooling_feral_addons"
 name = "Drooling Feral Addons"
-version = "0.6.0"
+version = "0.7.0"
 description = "Solo client: punto di morte, HUD info, durabilita', BlockViewer esteso, tooltip migliori, luce per gli spawn (F7), editor dell'HUD, del mirino e delle texture dell'HUD (Hotbar Editor), ordinamento dell'inventario stile Quark e Mouse Tweaks."
 authors = ["DFH Productions"]
 license = "MIT"
