@@ -103,6 +103,11 @@ pub const ENTRIES: &[Entry] = &[
     px("food_full_hunger", Group::Hunger, "Food (Hunger effect)"),
     px("food_half_hunger", Group::Hunger, "Half food (Hunger effect)"),
     px("food_empty_hunger", Group::Hunger, "Empty food (Hunger effect)"),
+    // AppleSkin: il contorno dorato della saturazione sopra i cosciotti.
+    px("appleskin/saturation_full", Group::Hunger, "Saturation"),
+    px("appleskin/saturation_three_quarters", Group::Hunger, "Saturation (3/4)"),
+    px("appleskin/saturation_half", Group::Hunger, "Half saturation"),
+    px("appleskin/saturation_quarter", Group::Hunger, "Saturation (1/4)"),
     px("armor_full", Group::Armor, "Armor"),
     px("armor_half", Group::Armor, "Half armor"),
     px("armor_empty", Group::Armor, "Empty armor"),

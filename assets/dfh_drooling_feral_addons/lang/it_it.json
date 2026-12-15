@@ -84,6 +84,10 @@
   "dfh_drooling_feral_addons.tex.food_empty": "Cosciotto vuoto",
   "dfh_drooling_feral_addons.tex.food_full_hunger": "Cosciotto (effetto Fame)",
   "dfh_drooling_feral_addons.tex.food_half_hunger": "Mezzo cosciotto (effetto Fame)",
+  "dfh_drooling_feral_addons.tex.appleskin.saturation_full": "Saturazione",
+  "dfh_drooling_feral_addons.tex.appleskin.saturation_three_quarters": "Saturazione (3/4)",
+  "dfh_drooling_feral_addons.tex.appleskin.saturation_half": "Mezza saturazione",
+  "dfh_drooling_feral_addons.tex.appleskin.saturation_quarter": "Saturazione (1/4)",
   "dfh_drooling_feral_addons.tex.food_empty_hunger": "Cosciotto vuoto (effetto Fame)",
   "dfh_drooling_feral_addons.tex.armor_full": "Armatura",
   "dfh_drooling_feral_addons.tex.armor_half": "Mezza armatura",
@@ -132,6 +136,7 @@
   "dfh_drooling_feral_addons.tex.brightness": "Luminosità",
   "dfh_drooling_feral_addons.tex.slider_tip": "Tasto destro: torna com'era",
   "key.dfh_drooling_feral_addons.hogdrop": "HogDrop (telefono)",
-  "dfh_drooling_feral_addons.setting.hogdrop": "Telefono HogDrop (H)"
+  "dfh_drooling_feral_addons.setting.hogdrop": "Telefono HogDrop (H)",
+  "dfh_drooling_feral_addons.setting.appleskin": "AppleSkin (saturazione e anteprima del cibo)"
 
 }

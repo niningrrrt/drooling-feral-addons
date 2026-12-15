@@ -84,6 +84,10 @@
   "dfh_drooling_feral_addons.tex.food_empty": "Empty food",
   "dfh_drooling_feral_addons.tex.food_full_hunger": "Food (Hunger effect)",
   "dfh_drooling_feral_addons.tex.food_half_hunger": "Half food (Hunger effect)",
+  "dfh_drooling_feral_addons.tex.appleskin.saturation_full": "Saturation",
+  "dfh_drooling_feral_addons.tex.appleskin.saturation_three_quarters": "Saturation (3/4)",
+  "dfh_drooling_feral_addons.tex.appleskin.saturation_half": "Half saturation",
+  "dfh_drooling_feral_addons.tex.appleskin.saturation_quarter": "Saturation (1/4)",
   "dfh_drooling_feral_addons.tex.food_empty_hunger": "Empty food (Hunger effect)",
   "dfh_drooling_feral_addons.tex.armor_full": "Armor",
   "dfh_drooling_feral_addons.tex.armor_half": "Half armor",
@@ -132,6 +136,7 @@
   "dfh_drooling_feral_addons.tex.brightness": "Brightness",
   "dfh_drooling_feral_addons.tex.slider_tip": "Right click: back to default",
   "key.dfh_drooling_feral_addons.hogdrop": "HogDrop (phone)",
-  "dfh_drooling_feral_addons.setting.hogdrop": "HogDrop phone (H)"
+  "dfh_drooling_feral_addons.setting.hogdrop": "HogDrop phone (H)",
+  "dfh_drooling_feral_addons.setting.appleskin": "AppleSkin (saturation and food preview)"
 
 }

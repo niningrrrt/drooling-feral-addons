@@ -24,9 +24,11 @@
 //!
 //! Ogni meccanica sta nel suo file; qui c'e' solo il "centralino" che gira i `Hooks` ai file.
 
+mod appleskin;
 mod crosshair;
 mod deathpoint;
 mod durability;
+mod fastheap;
 mod graphicsfix;
 mod hogdrop;
 mod hogdrop_client;
@@ -96,7 +98,7 @@ pub const OLD_SHADER_PACK: &str = graphicsfix::OLD_PACK;
 struct Addons;
 
 /// Le impostazioni (Opzioni > Mod > Drooling Feral Addons): una per meccanica, tutte accese.
-const SETTINGS: [&str; 12] = [
+const SETTINGS: [&str; 13] = [
     "death_waypoint",
     "waypoints",
     "info_hud",
@@ -109,6 +111,7 @@ const SETTINGS: [&str; 12] = [
     "mouse_tweaks",
     "wheel_tweak",
     "hogdrop",
+    "appleskin",
 ];
 
 /// Vero se il giocatore ha lasciato accesa la meccanica `key` (accesa se non la trova).
@@ -136,6 +139,7 @@ impl Hooks for Addons {
                 .context(KeyConflictContext::InGame),
         );
         hogdrop::register(r);
+        appleskin::register(r);
         // La griglia delle shulker box sta dentro il loro tooltip: un pezzo su tutte le shulker box.
         r.attach_item_part_tag(
             "minecraft:shulker_boxes",
@@ -152,6 +156,7 @@ impl Hooks for Addons {
     fn client_tick_post(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPostEvent) {
         // Una volta per avvio: correzioni grafiche e pulizia della vecchia shader pack.
         graphicsfix::check(host);
+        fastheap::check(&host.instance_dir());
         lightmap::tick(host);
         deathpoint::tick(host);
         waypoints::tick(host);
@@ -177,6 +182,23 @@ impl Hooks for Addons {
     /// Il mirino disegnato dal giocatore, al posto di quello vanilla (reso trasparente).
     fn gui_layer_post(&self, host: &dyn ClientHost, event: &mut GuiLayerPostEvent<'_>) {
         crosshair::gui_layer_post(host, event);
+        if enabled(host, "appleskin") {
+            appleskin::layer_post(host, event);
+        }
+    }
+
+    /// AppleSkin: l'esaurimento va disegnato PRIMA (dietro) i cosciotti.
+    fn gui_layer_pre(&self, host: &dyn ClientHost, event: &mut GuiLayerPreEvent<'_>) -> Flow {
+        if enabled(host, "appleskin") {
+            appleskin::layer_pre(host, event);
+        }
+        Flow::Continue
+    }
+
+    /// AppleSkin: i numeri della barra della vita e della fame (lasciamo disegnare il gioco).
+    fn health_hud(&self, host: &mut dyn ClientHost, event: &mut HealthHudEvent<'_>) -> Option<Vec<GuiDraw>> {
+        appleskin::health_hud(host, event);
+        None
     }
 
     /// Le mod non possono cambiare da sole i file di Minecraft: il mirino trasparente e le icone dei
@@ -204,6 +226,9 @@ impl Hooks for Addons {
         }
         menu::tick(host);
         invmenu::flush(host);
+        if enabled(host, "appleskin") {
+            appleskin::client_tick(host);
+        }
     }
 
     /// A ogni fotogramma, prima di disegnarlo: i clic dell'inventario chiesti dagli hook del mouse
@@ -376,6 +401,7 @@ impl Hooks for Addons {
     /// Uscendo dal mondo il telefono si scorda tutto.
     fn client_player_logging_out(&self, _host: &mut dyn ClientHost, _event: &mut ClientPlayerLoggingOutEvent) {
         hogdrop_client::reset();
+        appleskin::reset();
     }
 
     // ------------------------------------------------------------------ HogDrop, lato server
@@ -391,11 +417,17 @@ impl Hooks for Addons {
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
         if matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
             hogdrop_server::tick(host);
+            appleskin::server_tick(host);
         }
     }
 
     fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
         hogdrop_server::logged_in(host, event.player);
+        appleskin::forget(event.player);
+    }
+
+    fn player_logged_out(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
+        appleskin::forget(event.player);
     }
 
     /// Il mondo: i quadratini della luce per gli spawn e i raggi dei waypoint.

@@ -1,6 +1,6 @@
 id = "dfh_drooling_feral_addons"
 name = "Drooling Feral Addons"
-version = "0.8.1"
+version = "0.9.0"
 description = "Punto di morte, HUD info, durabilita', BlockViewer esteso, tooltip migliori, luce per gli spawn (F7), editor dell'HUD, del mirino e delle texture dell'HUD (Hotbar Editor), ordinamento dell'inventario stile Quark, Mouse Tweaks e HogDrop (telefono, tasto H: manda oggetti o esperienza a un altro giocatore; questa parte serve anche sul server)."
 authors = ["DFH Productions"]
 license = "MIT"

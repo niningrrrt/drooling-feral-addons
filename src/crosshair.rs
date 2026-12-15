@@ -103,9 +103,12 @@ fn save(host: &dyn ClientHost, pixels: &Pixels) {
 /// Disegna il mirino con l'angolo in alto a sinistra in `origin`, ogni pixel grande `cell`.
 pub fn paint(draw: &mut dyn DrawContext, pixels: &Pixels, origin: [i32; 2], cell: i32) {
     let mut ops = Vec::new();
-    for (i, &p) in pixels.iter().enumerate() {
-        let x = origin[0] + (i % SIZE) as i32 * cell;
-        let y = origin[1] + (i / SIZE) as i32 * cell;
+    // Un rettangolo per ogni striscia di pixel uguali in una riga, non uno per pixel: si disegna a ogni
+    // fotogramma, e il mirino vanilla passa da 9 pezzi a 3.
+    for (row, col, len, p) in runs(pixels) {
+        let x = origin[0] + col as i32 * cell;
+        let y = origin[1] + row as i32 * cell;
+        let w = len as i32 * cell;
         match p {
             EMPTY => {}
             // CONCETTO RUST - stesso `match`, tre casi: vuoto, invertito, colore. Il compilatore
@@ -114,18 +117,38 @@ pub fn paint(draw: &mut dyn DrawContext, pixels: &Pixels, origin: [i32; 2], cell
                 sprite: "dfh_addons/white".into(),
                 x,
                 y,
-                w: cell,
+                w,
                 h: cell,
                 region: None,
                 color: WHITE,
                 blend: Blend::Crosshair,
             }),
-            color => ops.push(GuiDraw::Fill { x0: x, y0: y, x1: x + cell, y1: y + cell, color }),
+            color => ops.push(GuiDraw::Fill { x0: x, y0: y, x1: x + w, y1: y + cell, color }),
         }
     }
     if !ops.is_empty() {
         let _ = draw.gui_paint(&ops);
     }
+}
+
+/// Le strisce di pixel uguali (e non vuoti) riga per riga: (riga, colonna d'inizio, lunghezza, pixel).
+fn runs(pixels: &Pixels) -> Vec<(usize, usize, usize, u32)> {
+    let mut out = Vec::new();
+    for row in 0..SIZE {
+        let line = &pixels[row * SIZE..(row + 1) * SIZE];
+        let mut col = 0;
+        while col < SIZE {
+            let p = line[col];
+            let start = col;
+            while col < SIZE && line[col] == p {
+                col += 1;
+            }
+            if p != EMPTY {
+                out.push((row, start, col - start, p));
+            }
+        }
+    }
+    out
 }
 
 /// Dove il gioco mette il mirino vanilla (15x15 al centro, come `Gui.renderCrosshair`).
@@ -580,6 +603,21 @@ pub fn key(host: &dyn ClientHost, key: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn strisce_del_mirino() {
+        let v = vanilla();
+        let pieces = runs(&v);
+        // Ogni pixel non vuoto sta in una e una sola striscia.
+        let filled = v.iter().filter(|&&p| p != EMPTY).count();
+        assert_eq!(pieces.iter().map(|r| r.2).sum::<usize>(), filled);
+        assert!(pieces.len() < filled);
+        let mut row = [EMPTY; SIZE * SIZE];
+        row[3] = 7;
+        row[4] = 7;
+        row[5] = 9;
+        assert_eq!(runs(&row), vec![(0, 3, 2, 7), (0, 5, 1, 9)]);
+    }
 
     #[test]
     fn il_file_torna_uguale() {
