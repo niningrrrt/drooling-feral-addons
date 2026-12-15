@@ -353,10 +353,9 @@ impl Hooks for Addons {
         if mine { Flow::Cancel } else { Flow::Continue }
     }
 
-    /// HogDrop: il telefono 3D nella mano destra vuota.
+    /// HogDrop: il telefono 3D nella mano destra vuota (senza il braccio).
     fn render_hand(&self, host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
-        hogdrop_phone::render_hand(host, event);
-        Flow::Continue
+        if hogdrop_phone::render_hand(host, event) { Flow::Cancel } else { Flow::Continue }
     }
 
     /// HogDrop: con il telefono in mano W e S scorrono la lista (e non si cammina).

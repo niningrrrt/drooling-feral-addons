@@ -86,13 +86,36 @@ fn amount(now: u64) -> Option<(f32, f32)> {
     }
 }
 
-/// Il disegno della mano destra: spostiamo il braccio vanilla e disegniamo il telefono.
-pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) {
+/// Il braccio che torna su dopo aver messo via il telefono: 0 = appena sparito il telefono,
+/// 1 = braccio al suo posto. None = niente da fare (telefono in mano o mai tirato fuori).
+fn arm_back(now: u64) -> Option<f32> {
+    let (page, away_at) = client::with(|s| (s.page, s.away_at))?;
+    if page != Page::Off {
+        return None;
+    }
+    // Il telefono sparisce dopo 230 ms, poi il braccio risale in 200 ms.
+    let t = now.saturating_sub(away_at? + 230) as f32 / 200.0;
+    if t >= 1.0 { None } else { Some(out_back(t, 0.8)) }
+}
+
+/// Il disegno della mano destra: col telefono fuori il braccio vanilla NON si disegna
+/// (risposta `true` = annulla il disegno normale), si vede solo il telefono.
+pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> bool {
     if event.render.hand != Hand::Main || event.render.stack.is_some() {
-        return;
+        return false;
     }
     let now = host.millis();
-    let Some((a, r)) = amount(now) else { return };
+    // Telefono al centro dello schermo (menu, oggetti, XP, ricevuto): niente braccio dietro.
+    if matches!(client::page(), Page::Menu | Page::Items | Page::Xp | Page::Incoming) {
+        return true;
+    }
+    let Some((a, r)) = amount(now) else {
+        // Telefono appena messo via: il braccio rientra dal basso invece di comparire di colpo.
+        if let Some(k) = arm_back(now) {
+            event.render.translation[1] -= (1.0 - k) * 0.6;
+        }
+        return false;
+    };
     let you = client::with(|s| s.you).unwrap_or(0);
     let you = if you == 0 { event.render.player } else { you };
     client::with(|s| {
@@ -103,12 +126,6 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) {
     // Oscillazione in mano ("respiro"), sempre piccola.
     let secs = now as f32 / 1000.0;
     let sway = [(secs * 1.3).sin() * 0.8, (secs * 0.9).cos() * 0.6, (secs * 1.1).sin() * 0.5];
-    // Il braccio sale insieme al telefono e si piega verso l'interno.
-    event.render.translation[0] += lerp(0.0, -0.10, a);
-    event.render.translation[1] += lerp(0.0, 0.10, a);
-    event.render.translation[2] += lerp(0.0, -0.02, a);
-    event.render.rotation[0] += lerp(0.0, -8.0, r);
-
     // La posizione del telefono: in basso a destra, girato verso il centro.
     let rest = [0.37, -0.19, -0.80];
     let start = [0.62, -1.05, -0.70];
@@ -132,6 +149,7 @@ pub fn render_hand(host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) {
     }
     screen(host, draw, color, now);
     draw.pop();
+    true
 }
 
 /// La scatoletta: davanti la texture, gli altri lati neri.
