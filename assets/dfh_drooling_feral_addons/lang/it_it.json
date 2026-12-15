@@ -130,6 +130,8 @@
   "dfh_drooling_feral_addons.tex.hue": "Tonalità",
   "dfh_drooling_feral_addons.tex.saturation": "Saturazione",
   "dfh_drooling_feral_addons.tex.brightness": "Luminosità",
-  "dfh_drooling_feral_addons.tex.slider_tip": "Tasto destro: torna com'era"
+  "dfh_drooling_feral_addons.tex.slider_tip": "Tasto destro: torna com'era",
+  "key.dfh_drooling_feral_addons.hogdrop": "HogDrop (telefono)",
+  "dfh_drooling_feral_addons.setting.hogdrop": "Telefono HogDrop (H)"
 
 }

@@ -19,6 +19,8 @@
 //!   deposito intelligente, rifornire e prendere tutto, con le pile che volano al loro posto.
 //! - **Mouse Tweaks**: trascinare col mouse per spostare, dividere e raccogliere; la rotellina
 //!   sposta un oggetto alla volta.
+//! - **HogDrop** (tasto H): un telefono per mandare fino a 2 pile di oggetti, o fino a 30 livelli,
+//!   a un altro giocatore collegato (che accetta o rifiuta). Questa parte serve ANCHE sul server.
 //!
 //! Ogni meccanica sta nel suo file; qui c'e' solo il "centralino" che gira i `Hooks` ai file.
 
@@ -26,6 +28,11 @@ mod crosshair;
 mod deathpoint;
 mod durability;
 mod graphicsfix;
+mod hogdrop;
+mod hogdrop_client;
+mod hogdrop_gui;
+mod hogdrop_phone;
+mod hogdrop_server;
 mod hudeditor;
 mod infohud;
 mod invanim;
@@ -89,7 +96,7 @@ pub const OLD_SHADER_PACK: &str = graphicsfix::OLD_PACK;
 struct Addons;
 
 /// Le impostazioni (Opzioni > Mod > Drooling Feral Addons): una per meccanica, tutte accese.
-const SETTINGS: [&str; 11] = [
+const SETTINGS: [&str; 12] = [
     "death_waypoint",
     "waypoints",
     "info_hud",
@@ -101,6 +108,7 @@ const SETTINGS: [&str; 11] = [
     "inventory_sorting",
     "mouse_tweaks",
     "wheel_tweak",
+    "hogdrop",
 ];
 
 /// Vero se il giocatore ha lasciato accesa la meccanica `key` (accesa se non la trova).
@@ -122,6 +130,12 @@ impl Hooks for Addons {
                 .label("key.dfh_drooling_feral_addons.add_waypoint")
                 .context(KeyConflictContext::InGame),
         );
+        r.register_key_mapping(
+            KeyRegistration::new("hogdrop", "key.keyboard.h")
+                .label("key.dfh_drooling_feral_addons.hogdrop")
+                .context(KeyConflictContext::InGame),
+        );
+        hogdrop::register(r);
         // La griglia delle shulker box sta dentro il loro tooltip: un pezzo su tutte le shulker box.
         r.attach_item_part_tag(
             "minecraft:shulker_boxes",
@@ -146,6 +160,7 @@ impl Hooks for Addons {
     /// L'HUD (non con F1): i riquadri negli angoli e quello sotto il BlockViewer.
     fn render_gui_post(&self, host: &dyn ClientHost, event: &mut RenderGuiPostEvent<'_>) {
         let draw = &mut *event.draw;
+        hogdrop_gui::render_hud(host, draw);
         // Prima le etichette dei waypoint, cosi' i riquadri negli angoli restano sopra.
         waypoints::draw_labels(host, draw);
         // Con un editor aperto i riquadri li disegna lui (o, per il mirino, non servono).
@@ -182,6 +197,11 @@ impl Hooks for Addons {
 
     /// Inizio di ogni tick: apre e chiude gli editor (i clic li chiedono, qui si fa).
     fn client_tick_pre(&self, host: &mut dyn ClientHost, _event: &mut ClientTickPreEvent) {
+        if enabled(host, "hogdrop") {
+            hogdrop_client::tick(host);
+        } else {
+            while host.consume_click(MOD_ID, "hogdrop") {}
+        }
         menu::tick(host);
         invmenu::flush(host);
     }
@@ -189,6 +209,7 @@ impl Hooks for Addons {
     /// A ogni fotogramma, prima di disegnarlo: i clic dell'inventario chiesti dagli hook del mouse
     /// (che possono solo guardare il gioco) si fanno qui.
     fn render_frame_pre(&self, host: &mut dyn ClientHost, _event: &mut RenderFramePreEvent) {
+        hogdrop_client::flush(host);
         invmenu::flush(host);
     }
 
@@ -196,6 +217,14 @@ impl Hooks for Addons {
     fn screen_render_post(&self, host: &dyn ClientHost, event: &mut ScreenRenderPostEvent<'_>) {
         let draw = &mut *event.draw;
         menu::note_screen(draw.size());
+        if hogdrop_screen(host) {
+            hogdrop_gui::render_screen(host, draw, event.screen.mouse);
+            return;
+        }
+        if hogdrop_gui::items_active(event.screen) {
+            hogdrop_gui::render_items(host, draw, event.screen);
+            return;
+        }
         match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::render(host, draw, event.screen),
             Some(menu::Which::Crosshair) => crosshair::render(host, draw, event.screen),
@@ -210,6 +239,14 @@ impl Hooks for Addons {
     fn screen_mouse_button_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonPressedPreEvent<'_>) -> Flow {
         let mouse = event.screen.mouse;
         let size = menu::screen_size();
+        if hogdrop_screen(host) {
+            hogdrop_gui::screen_click(host, mouse, event.button);
+            return Flow::Cancel;
+        }
+        if hogdrop_gui::items_active(event.screen) {
+            hogdrop_gui::items_press(host, event.screen, event.button, event.modifiers);
+            return Flow::Cancel;
+        }
         match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::mouse_pressed(host, mouse, event.button),
             Some(menu::Which::Crosshair) => crosshair::mouse_pressed(host, mouse, event.button, size),
@@ -226,6 +263,14 @@ impl Hooks for Addons {
 
     fn screen_mouse_button_released_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseButtonReleasedPreEvent<'_>) -> Flow {
         let (mouse, size) = (event.screen.mouse, menu::screen_size());
+        if hogdrop_screen(host) {
+            hogdrop_gui::screen_release();
+            return Flow::Cancel;
+        }
+        if hogdrop_gui::items_active(event.screen) {
+            hogdrop_gui::items_release(host, event.screen);
+            return Flow::Cancel;
+        }
         match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::mouse_released(mouse, size),
             Some(menu::Which::Crosshair) => crosshair::mouse_released(mouse, size),
@@ -238,6 +283,14 @@ impl Hooks for Addons {
     /// Il mouse si muove con un tasto premuto (trascinare un riquadro, dipingere).
     fn screen_mouse_dragged_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseDraggedPreEvent<'_>) -> Flow {
         let (mouse, size) = (event.screen.mouse, menu::screen_size());
+        if hogdrop_screen(host) {
+            hogdrop_gui::screen_drag(host, mouse);
+            return Flow::Cancel;
+        }
+        if hogdrop_gui::items_active(event.screen) {
+            hogdrop_gui::items_drag(mouse);
+            return Flow::Cancel;
+        }
         match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::mouse_dragged(mouse, size),
             Some(menu::Which::Crosshair) => crosshair::mouse_dragged(mouse, size),
@@ -253,6 +306,14 @@ impl Hooks for Addons {
     }
 
     fn screen_mouse_scrolled_pre(&self, host: &dyn ClientHost, event: &mut ScreenMouseScrolledPreEvent<'_>) -> Flow {
+        if hogdrop_screen(host) {
+            hogdrop_gui::screen_scroll(event.scroll[1]);
+            return Flow::Cancel;
+        }
+        if hogdrop_gui::items_active(event.screen) {
+            hogdrop_gui::items_scroll(host, event.screen, event.scroll[1]);
+            return Flow::Cancel;
+        }
         match menu::open_editor(host) {
             Some(menu::Which::Hud) => {
                 let size = menu::screen_size();
@@ -277,6 +338,12 @@ impl Hooks for Addons {
 
     /// INVIO e ESC negli editor (ESC non deve chiudere tutto: torna al menu di pausa).
     fn screen_key_pressed_pre(&self, host: &dyn ClientHost, event: &mut ScreenKeyPressedPreEvent<'_>) -> Flow {
+        if hogdrop_screen(host) {
+            return if hogdrop_gui::screen_key(host, event.key) { Flow::Cancel } else { Flow::Continue };
+        }
+        if hogdrop_gui::items_active(event.screen) {
+            return if hogdrop_gui::items_key(host, event.key) { Flow::Cancel } else { Flow::Continue };
+        }
         let mine = match menu::open_editor(host) {
             Some(menu::Which::Hud) => hudeditor::key(host, event.key),
             Some(menu::Which::Crosshair) => crosshair::key(host, event.key),
@@ -284,6 +351,52 @@ impl Hooks for Addons {
             None => false,
         };
         if mine { Flow::Cancel } else { Flow::Continue }
+    }
+
+    /// HogDrop: il telefono 3D nella mano destra vuota.
+    fn render_hand(&self, host: &dyn ClientHost, event: &mut RenderHandEvent<'_, '_>) -> Flow {
+        hogdrop_phone::render_hand(host, event);
+        Flow::Continue
+    }
+
+    /// HogDrop: con il telefono in mano W e S scorrono la lista (e non si cammina).
+    fn movement_input(&self, host: &dyn ClientHost, event: &mut MovementInputEvent) {
+        hogdrop_client::movement(host, event);
+    }
+
+    /// HogDrop: Invio e Spazio scelgono il giocatore.
+    fn input_key(&self, host: &mut dyn ClientHost, event: &mut InputKeyEvent<'_>) {
+        hogdrop_client::key(host, event);
+    }
+
+    /// HogDrop: con il telefono in mano il clic sinistro sceglie e nessun clic arriva al mondo.
+    fn interaction_key_mapping_triggered(&self, host: &mut dyn ClientHost, event: &mut InteractionKeyMappingTriggeredEvent) -> Flow {
+        hogdrop_client::interaction(host, event)
+    }
+
+    /// Uscendo dal mondo il telefono si scorda tutto.
+    fn client_player_logging_out(&self, _host: &mut dyn ClientHost, _event: &mut ClientPlayerLoggingOutEvent) {
+        hogdrop_client::reset();
+    }
+
+    // ------------------------------------------------------------------ HogDrop, lato server
+
+    fn server_started(&self, host: &mut dyn ServerHost, _event: &mut ServerStartedEvent) {
+        hogdrop_server::started(host);
+    }
+
+    fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
+        hogdrop_server::stopped();
+    }
+
+    fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
+        if matches!(event.phase, ServerTickPhase::ServerTickEnd { .. }) {
+            hogdrop_server::tick(host);
+        }
+    }
+
+    fn player_logged_in(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedInEvent<'_>) {
+        hogdrop_server::logged_in(host, event.player);
     }
 
     /// Il mondo: i quadratini della luce per gli spawn e i raggi dei waypoint.
@@ -321,6 +434,11 @@ impl Hooks for Addons {
         invanim::clear();
         mousetweaks::clear();
     }
+}
+
+/// La schermata aperta e' il telefono di HogDrop (la nostra schermata, non un editor)?
+fn hogdrop_screen(host: &dyn ClientHost) -> bool {
+    hogdrop_client::on_screen() && host.mod_screen() == Some(MOD_ID) && menu::open_editor(host).is_none()
 }
 
 /// Sopra le schermate dei menu: le pile che volano, l'anteprima della divisione e i tasti.

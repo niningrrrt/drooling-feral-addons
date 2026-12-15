@@ -130,6 +130,8 @@
   "dfh_drooling_feral_addons.tex.hue": "Hue",
   "dfh_drooling_feral_addons.tex.saturation": "Saturation",
   "dfh_drooling_feral_addons.tex.brightness": "Brightness",
-  "dfh_drooling_feral_addons.tex.slider_tip": "Right click: back to default"
+  "dfh_drooling_feral_addons.tex.slider_tip": "Right click: back to default",
+  "key.dfh_drooling_feral_addons.hogdrop": "HogDrop (phone)",
+  "dfh_drooling_feral_addons.setting.hogdrop": "HogDrop phone (H)"
 
 }

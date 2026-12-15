@@ -1,0 +1,12 @@
+{
+  "hogdrop.click": { "sounds": ["dfh_drooling_feral_addons:hogdrop/click"] },
+  "hogdrop.drawer_open": { "sounds": ["dfh_drooling_feral_addons:hogdrop/drawer_open"] },
+  "hogdrop.received": { "sounds": [
+    "dfh_drooling_feral_addons:hogdrop/melodic_1",
+    "dfh_drooling_feral_addons:hogdrop/melodic_2",
+    "dfh_drooling_feral_addons:hogdrop/melodic_3",
+    "dfh_drooling_feral_addons:hogdrop/melodic_4",
+    "dfh_drooling_feral_addons:hogdrop/melodic_5"
+  ] },
+  "hogdrop.experience": { "sounds": ["dfh_drooling_feral_addons:hogdrop/unlock_shrill"] }
+}
