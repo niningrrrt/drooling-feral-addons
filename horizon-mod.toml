@@ -1,6 +1,6 @@
 id = "dfh_drooling_feral_addons"
 name = "Drooling Feral Addons"
-version = "0.9.0"
+version = "0.9.1"
 description = "Punto di morte, HUD info, durabilita', BlockViewer esteso, tooltip migliori, luce per gli spawn (F7), editor dell'HUD, del mirino e delle texture dell'HUD (Hotbar Editor), ordinamento dell'inventario stile Quark, Mouse Tweaks e HogDrop (telefono, tasto H: manda oggetti o esperienza a un altro giocatore; questa parte serve anche sul server)."
 authors = ["DFH Productions"]
 license = "MIT"
@@ -27,6 +27,15 @@ target = "horizon_client::game::passengers::Game<'_>::seat_own_stands"
 kind = "HEAD"
 helper = "src/mixins/return_to_pause.rs"
 bindings = [{ name = "game", ty = "&mut Game<'_>", value = "&mut *self" }]
+
+# Sprint come vanilla: Horizon lo rende "tieni premuto" a chiunque abbia una mod che ascolta i tasti
+# di movimento (noi, per HogDrop). RETURN su `mod_movement_keys`: togliamo il blocco se il telefono non e' in mano.
+[[native.mixin]]
+id = "sprint_latch"
+target = "horizon_client::game::native_hooks::movement_input::Game<'_>::mod_movement_keys"
+kind = "RETURN"
+helper = "src/mixins/sprint_latch.rs"
+bindings = [{ name = "value", ty = "horizon_client::sprint::Keys", value = "$value" }]
 
 # La barra dei giocatori resta sempre: di vanilla, per 5 s dopo aver preso XP, la barra dell'esperienza
 # la copre. Il numero del livello si vede comunque.

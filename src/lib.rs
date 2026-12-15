@@ -91,6 +91,12 @@ pub fn take_graphics_fix() -> bool {
     graphicsfix::take()
 }
 
+/// Per il mixin `sprint_latch`: vero se il telefono HogDrop e' in mano (allora W/S scorrono la lista
+/// e non si corre). Fuori dal telefono lo sprint deve restare quello normale.
+pub fn phone_in_hand() -> bool {
+    hogdrop_client::in_hand()
+}
+
 /// Per il mixin: il nome della vecchia shader pack di F8, da togliere dalle impostazioni.
 pub const OLD_SHADER_PACK: &str = graphicsfix::OLD_PACK;
 

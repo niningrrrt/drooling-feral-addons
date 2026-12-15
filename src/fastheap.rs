@@ -74,7 +74,7 @@ fn touch(exe: &Path) {
     // CONCETTO RUST - `Command` costruisce un programma da lanciare un pezzo alla volta (il "builder"):
     // il percorso e il numero del processo passano come variabili d'ambiente, cosi' spazi e
     // apostrofi nel percorso non rompono il comando. `spawn` lo avvia senza aspettarlo.
-    // Il percorso intero: il gioco puo' partire con un PATH ridotto (verificato: "powershell" da solo non parte).
+    // Il percorso intero: il gioco puo' partire con un PATH ridotto (per sicurezza).
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let powershell = Path::new(&root).join("System32\\WindowsPowerShell\\v1.0\\powershell.exe");
     let start = |flags: u32| {
