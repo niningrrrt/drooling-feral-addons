@@ -25,36 +25,7 @@ pub const LINE: f32 = 10.0;
 /// Gli sprite dei tooltip vanilla hanno 9 pixel trasparenti attorno al bordo visibile.
 const SPRITE_MARGIN: f32 = 9.0;
 
-/// Sfondo e cornice dei tooltip vanilla attorno al rettangolo `[x, y, w, h]` (gia' con il
-/// PADDING dentro). Se gli sprite non ci sono, un semplice rettangolo scuro.
-pub fn tooltip_box(draw: &mut dyn DrawContext, rect: [f32; 4]) {
-    let [x, y, w, h] = rect;
-    let sprite = |name: &'static str| GuiDraw::Sprite {
-        sprite: name.into(),
-        x: (x - SPRITE_MARGIN) as i32,
-        y: (y - SPRITE_MARGIN) as i32,
-        w: (w + 2.0 * SPRITE_MARGIN) as i32,
-        h: (h + 2.0 * SPRITE_MARGIN) as i32,
-        region: None,
-        color: WHITE,
-        blend: Blend::Textured,
-    };
-    if draw.gui_paint(&[sprite("tooltip/background"), sprite("tooltip/frame")]).is_err() {
-        draw.fill(rect, 0xE010_0010);
-    }
-}
-
-/// Un riquadro con delle righe di testo colorate: sfondo e testo. `at` e' l'angolo in alto a
-/// sinistra del riquadro (misuralo prima con `text_box_size`).
-pub fn text_box(draw: &mut dyn DrawContext, at: [f32; 2], lines: &[(String, u32)]) {
-    let [w, h] = text_box_size(draw, lines);
-    tooltip_box(draw, [at[0], at[1], w, h]);
-    for (i, (text, color)) in lines.iter().enumerate() {
-        draw.text(text, [at[0] + PADDING, at[1] + PADDING + i as f32 * LINE], *color, true);
-    }
-}
-
-/// Quanto e' grande il riquadro di `text_box` per queste righe.
+/// Quanto e' grande un riquadro di testo (`Panel::lines`) per queste righe.
 pub fn text_box_size(draw: &dyn DrawContext, lines: &[(String, u32)]) -> [f32; 2] {
     let widest = lines.iter().map(|(text, _)| draw.text_width(text)).fold(0.0, f32::max);
     [widest + 2.0 * PADDING, lines.len() as f32 * LINE - 2.0 + 2.0 * PADDING]

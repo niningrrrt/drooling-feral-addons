@@ -25,6 +25,7 @@
 //! Ogni meccanica sta nel suo file; qui c'e' solo il "centralino" che gira i `Hooks` ai file.
 
 mod appleskin;
+mod chestsearch;
 mod crosshair;
 mod deathpoint;
 mod durability;
@@ -104,7 +105,7 @@ pub const OLD_SHADER_PACK: &str = graphicsfix::OLD_PACK;
 struct Addons;
 
 /// Le impostazioni (Opzioni > Mod > Drooling Feral Addons): una per meccanica, tutte accese.
-const SETTINGS: [&str; 13] = [
+const SETTINGS: [&str; 14] = [
     "death_waypoint",
     "waypoints",
     "info_hud",
@@ -115,6 +116,7 @@ const SETTINGS: [&str; 13] = [
     "light_overlay",
     "inventory_sorting",
     "mouse_tweaks",
+    "chest_search",
     "wheel_tweak",
     "hogdrop",
     "appleskin",
@@ -379,9 +381,32 @@ impl Hooks for Addons {
             Some(menu::Which::Hud) => hudeditor::key(host, event.key),
             Some(menu::Which::Crosshair) => crosshair::key(host, event.key),
             Some(menu::Which::Textures) => texscreen::key(host, event.key, event.modifiers),
-            None => false,
+            None => chestsearch::key(host, event.screen, event.key, event.modifiers),
         };
         if mine { Flow::Cancel } else { Flow::Continue }
+    }
+
+    /// Le lettere scritte nella barra di ricerca delle casse.
+    fn screen_char_typed_pre(&self, host: &dyn ClientHost, event: &mut ScreenCharTypedPreEvent<'_>) -> Flow {
+        if menu::open_editor(host).is_none() && !hogdrop_screen(host) && chestsearch::typed(host, event.screen, event.c) {
+            Flow::Cancel
+        } else {
+            Flow::Continue
+        }
+    }
+
+    /// Sotto gli oggetti delle casse: le caselle trovate dalla ricerca si illuminano.
+    fn screen_render_background(&self, host: &dyn ClientHost, event: &mut ScreenRenderBackgroundEvent<'_>) {
+        if menu::open_editor(host).is_none() && !hogdrop_gui::items_active(event.screen) {
+            chestsearch::draw_background(host, &mut *event.draw, event.screen);
+        }
+    }
+
+    /// Sopra gli oggetti (sotto i tooltip): caselle sbiadite, numeri gialli e la barra di ricerca.
+    fn screen_render_foreground(&self, host: &dyn ClientHost, event: &mut ScreenRenderForegroundEvent<'_>) {
+        if menu::open_editor(host).is_none() && !hogdrop_gui::items_active(event.screen) {
+            chestsearch::draw_foreground(host, &mut *event.draw, event.screen);
+        }
     }
 
     /// HogDrop: il telefono 3D nella mano destra vuota (senza il braccio).
@@ -468,6 +493,7 @@ impl Hooks for Addons {
     /// Si chiude una schermata: se era la cassa della morte, la freccia ha finito il suo lavoro.
     fn screen_closing(&self, host: &dyn ClientHost, _event: &mut ScreenClosingEvent<'_>) {
         deathpoint::screen_closing(host);
+        chestsearch::closed(host);
         invanim::clear();
         mousetweaks::clear();
     }
@@ -491,6 +517,7 @@ fn draw_inventory(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: &Sc
     if enabled(host, "inventory_sorting") {
         invbuttons::draw(host, draw, &open, screen.mouse);
     }
+    chestsearch::draw_tooltip(host, draw, screen);
 }
 
 /// Un tasto del mouse giu' su una schermata dei menu: prima i nostri tasti, poi Mouse Tweaks.
@@ -498,6 +525,10 @@ fn draw_inventory(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: &Sc
 fn inventory_press(host: &dyn ClientHost, screen: &ScreenView<'_>, button: i32, modifiers: u32) -> bool {
     if !invmenu::usable_screen(screen) {
         return false;
+    }
+    // Prima la barra di ricerca (un clic altrove le toglie solo il cursore).
+    if chestsearch::press(host, screen, button, modifiers) {
+        return true;
     }
     let Some(open) = invmenu::open(host) else { return false };
     if button == 0 && enabled(host, "inventory_sorting") && invbuttons::press(host, &open, screen.mouse) {

@@ -5,6 +5,10 @@
 //! - **N** (B era gia' la ruota delle emote di Horizon): un waypoint dove sei ("Waypoint 1", "Waypoint 2"...).
 //! - `/wp add [nome]`: lo stesso, con il nome che vuoi (se esiste gia', lo sposta qui).
 //! - `/wp remove <nome>`, `/wp hide <nome>`, `/wp show <nome>`, `/wp list`.
+//! - `/wp hide all` e `/wp show all`: nasconde / mostra TUTTI i waypoint in una volta.
+//!
+//! Le etichette non hanno sfondo (solo testo con ombra). Quelle lontane dal mirino sono piccole e
+//! semitrasparenti (anche il raggio): quando ci punti sopra tornano grandi e piene.
 //!
 //! I comandi `/wp` restano sul tuo client: il server non li vede.
 //!
@@ -15,6 +19,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use mod_api::prelude::*;
+use mod_api::client::hud_layout::PoseOp;
 use mod_api::text::TextStyle;
 use mod_api::*;
 
@@ -57,6 +62,10 @@ pub(crate) enum Action {
     Remove(String),
     Show(String),
     Hide(String),
+    /// `/wp show all`
+    ShowAll,
+    /// `/wp hide all`
+    HideAll,
     List,
     /// `/wp` da solo o sbagliato: spieghiamo come si usa.
     Help,
@@ -67,6 +76,8 @@ pub fn register_commands(event: &mut RegisterClientCommandsEvent<'_>) {
     for usage in [
         "wp add [name:text]",
         "wp remove <name:text>",
+        "wp show all",
+        "wp hide all",
         "wp show <name:text>",
         "wp hide <name:text>",
         "wp list",
@@ -86,6 +97,9 @@ pub(crate) fn parse(command: &str) -> Option<Action> {
     Some(match (verb, name) {
         ("add", name) => Action::Add(name),
         ("remove", Some(name)) => Action::Remove(name),
+        // "all" vince su un waypoint che si chiama proprio "all".
+        ("show", Some(name)) if name.eq_ignore_ascii_case("all") => Action::ShowAll,
+        ("hide", Some(name)) if name.eq_ignore_ascii_case("all") => Action::HideAll,
         ("show", Some(name)) => Action::Show(name),
         ("hide", Some(name)) => Action::Hide(name),
         ("list", _) => Action::List,
@@ -145,12 +159,29 @@ fn run(host: &mut dyn ClientHost, action: Action) {
                 book.points[i].visible = false;
                 Some(format!("{} {}", tr(host, "wp.hidden", "Hidden"), book.points[i].name))
             }
+            Action::ShowAll | Action::HideAll if book.points.is_empty() => {
+                Some(tr(host, "wp.none", "No waypoints yet: press N or type /wp add <name>"))
+            }
+            Action::ShowAll | Action::HideAll => {
+                let visible = matches!(action, Action::ShowAll);
+                // CONCETTO RUST - `iter_mut()`: un riferimento MODIFICABILE a ogni elemento, per
+                // cambiarli tutti senza usare indici.
+                for point in book.points.iter_mut() {
+                    point.visible = visible;
+                }
+                let text = if visible {
+                    tr(host, "wp.shown_all", "Showing all waypoints")
+                } else {
+                    tr(host, "wp.hidden_all", "Hidden all waypoints")
+                };
+                Some(format!("{text} ({})", book.points.len()))
+            }
             Action::List => {
                 list(host, &book.points);
                 None
             }
             Action::Help => {
-                say(host, "/wp add [name], /wp remove <name>, /wp show <name>, /wp hide <name>, /wp list", "gray");
+                say(host, "/wp add [name], /wp remove <name>, /wp show <name|all>, /wp hide <name|all>, /wp list", "gray");
                 None
             }
         }
@@ -304,17 +335,55 @@ fn shown(host: &dyn ClientHost) -> Vec<Waypoint> {
     book.points.iter().filter(|p| p.visible && p.dimension == here).cloned().collect()
 }
 
-/// Sull'HUD: per ogni waypoint davanti a te, un'etichetta col nome e la distanza nel suo punto.
+/// Quanto ogni waypoint e' "guardato" (0 = lontano dal mirino, 1 = sotto il mirino), per nome:
+/// lo calcola l'HUD e lo usa anche il raggio nel mondo (un fotogramma dopo: non si nota).
+static FOCUS: Mutex<Vec<(String, f32)>> = Mutex::new(Vec::new());
+
+/// Entro questa distanza dal mirino (in frazione dell'altezza dello schermo) l'etichetta e' piena...
+const FOCUS_NEAR: f32 = 0.06;
+/// ...e da qui in poi e' piccola e trasparente; in mezzo sfuma.
+const FOCUS_FAR: f32 = 0.18;
+/// Grandezza e opacita' (0-255) di un'etichetta che non stai guardando.
+const SMALL_SCALE: f32 = 0.6;
+const FAINT_ALPHA: f32 = 90.0;
+
+/// 0..1: quanto il punto `[x, y]` dello schermo e' vicino al mirino (il centro).
+pub(crate) fn focus(x: f32, y: f32, screen_w: f32, screen_h: f32) -> f32 {
+    let off = ((x - screen_w / 2.0).powi(2) + (y - screen_h / 2.0).powi(2)).sqrt() / screen_h.max(1.0);
+    (1.0 - (off - FOCUS_NEAR) / (FOCUS_FAR - FOCUS_NEAR)).clamp(0.0, 1.0)
+}
+
+/// Lo stesso colore con opacita' `alpha` (0-255; sotto 4 il gioco non disegna il testo).
+fn with_alpha(argb: u32, alpha: f32) -> u32 {
+    (argb & 0x00FF_FFFF) | ((alpha.clamp(4.0, 255.0) as u32) << 24)
+}
+
+/// Sull'HUD: per ogni waypoint davanti a te, nome e distanza (senza sfondo) nel suo punto.
 pub fn draw_labels(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
     if !enabled(host, "waypoints") {
         return;
     }
-    let Some(me) = ui::player_position(host) else { return };
+    let points = shown(host);
+    let mut focuses = Vec::new();
+    // Nessun waypoint da mostrare (il caso piu' comune): nessun altro lavoro.
+    if !points.is_empty() {
+        if let Some(me) = ui::player_position(host) {
+            focuses = paint_labels(host, draw, me, points);
+        }
+    }
+    if let Ok(mut saved) = FOCUS.lock() {
+        *saved = focuses;
+    }
+}
+
+fn paint_labels(host: &dyn ClientHost, draw: &mut dyn DrawContext, me: [f64; 3], points: Vec<Waypoint>) -> Vec<(String, f32)> {
     let [screen_w, screen_h] = draw.size();
     // Prima i lontani, cosi' i vicini finiscono sopra.
-    let mut points: Vec<(f64, Waypoint)> =
-        shown(host).into_iter().map(|p| (distance(me, centre(&p)), p)).collect();
+    let mut points: Vec<(f64, Waypoint)> = points.into_iter().map(|p| (distance(me, centre(&p)), p)).collect();
     points.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut focuses = Vec::with_capacity(points.len());
+    // Tutti i testi in UN solo pacchetto di disegni: piu' leggero di tante chiamate separate.
+    let mut ops = Vec::new();
     for (dist, point) in points {
         // Un po' sopra il blocco, dove sta la testa.
         let mut at = centre(&point);
@@ -325,31 +394,56 @@ pub fn draw_labels(host: &dyn ClientHost, draw: &mut dyn DrawContext) {
         if !(0.0..=screen_w).contains(&x) || !(0.0..=screen_h).contains(&y) {
             continue;
         }
+        let f = focus(x, y, screen_w, screen_h);
+        let scale = SMALL_SCALE + (1.0 - SMALL_SCALE) * f;
+        let alpha = FAINT_ALPHA + (255.0 - FAINT_ALPHA) * f;
+        // Il rombo del colore del waypoint sul punto (piu' piccolo se non lo guardi).
+        let r = 4.0 * scale;
+        draw.quad([[x, y - r], [x + r, y], [x, y + r], [x - r, y]], with_alpha(point.color, alpha));
+        // Le due righe centrate sopra il rombo, alla grandezza giusta (Push = sposta e rimpicciolisci).
         let lines = [(point.name.clone(), point.color), (format!("{dist:.0} m"), ui::WHITE)];
-        let [w, h] = ui::text_box_size(draw, &lines);
-        // Un rombo del colore del waypoint sul punto, l'etichetta sopra.
-        let diamond = [[x, y - 4.0], [x + 4.0, y], [x, y + 4.0], [x - 4.0, y]];
-        draw.quad(diamond, point.color);
-        ui::text_box(draw, [(x - w / 2.0).floor(), (y - h - 8.0).floor()], &lines);
+        let top = y - r - 3.0 - lines.len() as f32 * ui::LINE * scale;
+        ops.push(GuiDraw::Push(vec![PoseOp::Translate(x.round(), top.round()), PoseOp::Scale(scale, scale)]));
+        for (i, (text, color)) in lines.into_iter().enumerate() {
+            let w = draw.text_width(&text);
+            ops.push(GuiDraw::Text {
+                text: Text::literal(text),
+                x: (-w / 2.0).round() as i32,
+                y: i as i32 * ui::LINE as i32,
+                color: with_alpha(color, alpha),
+                shadow: true,
+            });
+        }
+        ops.push(GuiDraw::Pop);
+        focuses.push((point.name, f));
     }
+    if !ops.is_empty() {
+        let _ = draw.gui_paint(&ops);
+    }
+    focuses
 }
 
-/// Nel mondo: un raggio colorato che sale dal waypoint.
+/// Nel mondo: un raggio colorato che sale dal waypoint (piu' tenue se non lo guardi).
 pub fn draw_beams(host: &dyn ClientHost, event: &mut RenderLevelStageEvent<'_>) {
     if !enabled(host, "waypoints") || !matches!(event.stage, RenderLevelStage::AfterTranslucentBlocks) {
         return;
     }
-    let lines: Vec<WorldLine> = shown(host)
+    let points = shown(host);
+    if points.is_empty() {
+        return;
+    }
+    let focuses = FOCUS.lock().map(|f| f.clone()).unwrap_or_default();
+    let lines: Vec<WorldLine> = points
         .iter()
         .map(|point| {
             let [x, y, z] = centre(point);
-            let color = point.color & 0x00FF_FFFF | 0xA000_0000;
-            WorldLine::new([x, y - 0.5, z], [x, y + BEAM_HEIGHT, z], color, 3.0, WorldDepth::Tested)
+            // Fuori dallo schermo l'etichetta non c'e': raggio tenue.
+            let f = focuses.iter().find(|(name, _)| *name == point.name).map_or(0.0, |(_, f)| *f);
+            let color = with_alpha(point.color, 80.0 + 80.0 * f);
+            WorldLine::new([x, y - 0.5, z], [x, y + BEAM_HEIGHT, z], color, 2.0 + f, WorldDepth::Tested)
         })
         .collect();
-    if !lines.is_empty() {
-        let _ = event.draw.lines(&lines);
-    }
+    let _ = event.draw.lines(&lines);
 }
 
 /// Il centro del blocco del waypoint.
