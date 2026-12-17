@@ -1,4 +1,4 @@
-# Drooling Feral Addons
+# DFH - Addons (ex Drooling Feral Addons)
 
 Mod **solo client** per **Horizon** (Minecraft Java Edition 26.3 riscritto in Rust) di **DFH Productions**.
 
