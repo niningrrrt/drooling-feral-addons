@@ -198,6 +198,11 @@ impl EntityRenderLayer for WingsLayer {
 }
 
 /// Disegna le due ali nel sistema del giocatore (piedi, girato col corpo).
+/// Quanto piu' in basso di vanilla stanno le ali (texel).
+const DROP: f32 = 2.0;
+/// Quanto piu' vicine alla schiena di vanilla (texel).
+const CLOSER: f32 = 1.0;
+
 pub fn paint(draw: &mut dyn BlockEntityDrawContext, design: &Design, angles: [f32; 3], crouching: bool, time: f32) {
     let mut quads: Vec<Quad> = Vec::with_capacity(400);
     draw.push();
@@ -205,7 +210,9 @@ pub fn paint(draw: &mut dyn BlockEntityDrawContext, design: &Design, angles: [f3
     // come `LivingEntityRenderer`; poi `WingsLayer` sposta le ali di 2 texel indietro.
     draw.scale([1.0, -1.0, -1.0]);
     draw.translate([0.0, -1.501, 0.0]);
-    draw.translate([0.0, 0.0, 0.125]);
+    // Vanilla le sposta 2 texel indietro (0,125); su richiesta le teniamo piu' basse (all'altezza
+    // delle spalle) e piu' vicine alla schiena.
+    draw.translate([0.0, DROP / 16.0, (2.0 - CLOSER) / 16.0]);
     if design.glow {
         draw.set_light(0x00F0_00F0);
     }
