@@ -167,7 +167,10 @@ pub fn paint(draw: &mut dyn BlockEntityDrawContext, design: &Design, angles: [f3
         // faccia esterna si vede anche da dentro, dove la texture vanilla e' trasparente).
         for (corners, color) in &quads {
             draw.quad("horizon/white", *corners, [0.0, 0.0, 16.0, 16.0], *color);
-            let [a, b, c, d] = *corners;
+            // La copia del retro sta un soffio piu' dentro l'ala: nello stesso punto le due copie
+            // (ombreggiate in modo diverso) si contenderebbero i pixel e sfarfallerebbero (z-fighting).
+            let back = inward(*corners, right);
+            let [a, b, c, d] = back;
             draw.quad("horizon/white", [d, c, b, a], [0.0, 0.0, 16.0, 16.0], *color);
         }
         draw.pop();
@@ -266,3 +269,23 @@ pub fn set_own(design: Option<Design>) {
     }
 }
 
+
+/// Gli angoli di un rettangolo spostati di 0,05 texel verso l'interno del cubo dell'ala (il centro
+/// del cubo e' a x = -5 per l'ala sinistra, +5 per la destra, y = 10, z = 1).
+fn inward(corners: [[f32; 3]; 4], right: bool) -> [[f32; 3]; 4] {
+    let center = [if right { 5.0 } else { -5.0 }, 10.0, 1.0];
+    let [a, b, _, d] = corners;
+    let (u, v) = ([b[0] - a[0], b[1] - a[1], b[2] - a[2]], [d[0] - a[0], d[1] - a[1], d[2] - a[2]]);
+    let mut n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
+    let len = (n[0] * n[0] + n[1] * n[1] + n[2] * n[2]).sqrt();
+    if len == 0.0 {
+        return corners;
+    }
+    // Verso il centro: se la normale punta fuori la giriamo.
+    let to_center = [center[0] - a[0], center[1] - a[1], center[2] - a[2]];
+    let sign = if n[0] * to_center[0] + n[1] * to_center[1] + n[2] * to_center[2] < 0.0 { -1.0 } else { 1.0 };
+    for k in &mut n {
+        *k *= sign * 0.05 / len;
+    }
+    corners.map(|p| [p[0] + n[0], p[1] + n[1], p[2] + n[2]])
+}

@@ -1,6 +1,6 @@
 id = "dfh_drooling_feral_addons"
 name = "DFH - Addons"
-version = "0.11.0"
+version = "0.11.1"
 description = "Punto di morte, HUD info, durabilita', BlockViewer esteso, tooltip migliori, luce per gli spawn (F7), editor dell'HUD, del mirino e delle texture dell'HUD (Hotbar Editor), editor delle ELYTRA (le vedono tutti), piazzamento avvolgente (Reacharound), contatore e rimpiazzo automatico della hotbar, ordinamento dell'inventario stile Quark, Mouse Tweaks e HogDrop (telefono, tasto H). HogDrop ed elytra hanno anche una parte server."
 authors = ["DFH Productions"]
 license = "MIT"
