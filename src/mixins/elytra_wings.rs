@@ -7,7 +7,7 @@ fn dfh_addons_elytra_wings(game: &Game<'_>, m: &Mob, partial: f32) -> ::core::op
         (u[0] as u32 as u128) << 96 | (u[1] as u32 as u128) << 64 | (u[2] as u32 as u128) << 32 | u[3] as u32 as u128
     });
     let angles = m.extra.elytra.angles(partial);
-    if ::mod_dfh_drooling_feral_addons::elytra_wings_frame(m.id, uuid, angles, m.extra.crouching) {
+    if ::mod_dfh_drooling_feral_addons::elytra_wings_frame(m.id, uuid, angles, m.extra.crouching, [m.velocity.x, m.velocity.y, m.velocity.z]) {
         ::core::ops::ControlFlow::Break(())
     } else {
         ::core::ops::ControlFlow::Continue(())

@@ -117,8 +117,8 @@ pub fn reacharound_hit(off: bool) -> Option<([i32; 3], [i32; 3], [f64; 3])> {
 
 /// Per il mixin `elytra_wings`: il gioco sta per disegnare le elytra vanilla del giocatore `id`
 /// (UUID se il gioco lo conosce, angoli delle ali, accovacciato). Vero = "saltale, le disegna la mod".
-pub fn elytra_wings_frame(id: u32, uuid: Option<u128>, angles: [f32; 3], crouching: bool) -> bool {
-    elytra_render::wings_frame(id, uuid, angles, crouching)
+pub fn elytra_wings_frame(id: u32, uuid: Option<u128>, angles: [f32; 3], crouching: bool, velocity: [f64; 3]) -> bool {
+    elytra_render::wings_frame(id, uuid, angles, crouching, velocity)
 }
 
 /// Per il mixin: il nome della vecchia shader pack di F8, da togliere dalle impostazioni.

@@ -36,14 +36,44 @@ struct Wings {
     id: u32,
     angles: [f32; 3],
     crouching: bool,
+    /// La velocita' (per l'inclinazione in virata, come vanilla).
+    velocity: [f64; 3],
     frame: u64,
+}
+
+/// Quando ogni giocatore ha iniziato a planare (in tick, `entity.age`): vanilla piega il corpo
+/// in avanti poco alla volta (`ticks^2 / 100`, tutto piegato dopo 10 tick).
+static GLIDE_START: Mutex<Vec<(u32, f32)>> = Mutex::new(Vec::new());
+
+/// Prova di confronto (`DFH_ELYTRA_DEBUG=1`): le ali vanilla restano e le nostre sono solo contorni rossi.
+fn debug_mode() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("DFH_ELYTRA_DEBUG").is_ok_and(|v| v == "1"))
+}
+
+fn debug_design() -> Arc<Design> {
+    static D: std::sync::OnceLock<Arc<Design>> = std::sync::OnceLock::new();
+    D.get_or_init(|| {
+        let mut px = vec![0u32; elytra::TEXELS];
+        for (r, _, _) in elytra::NET_FACES {
+            for y in r[1]..r[1] + r[3] {
+                for x in r[0]..r[0] + r[2] {
+                    if x == r[0] || y == r[1] || x + 1 == r[0] + r[2] || y + 1 == r[1] + r[3] {
+                        px[y * elytra::NET_W + x] = 0xFFFF_0000;
+                    }
+                }
+            }
+        }
+        Arc::new(Design::new(px))
+    })
+    .clone()
 }
 
 // ============================================================================ dal mixin
 
 /// Per il mixin `elytra_wings`: il gioco sta per disegnare le elytra del giocatore `id`. Vero =
 /// "non disegnarle, ci pensiamo noi".
-pub fn wings_frame(id: u32, uuid: Option<u128>, angles: [f32; 3], crouching: bool) -> bool {
+pub fn wings_frame(id: u32, uuid: Option<u128>, angles: [f32; 3], crouching: bool, velocity: [f64; 3]) -> bool {
     if !ENABLED.load(Ordering::Relaxed) {
         return false;
     }
@@ -51,17 +81,18 @@ pub fn wings_frame(id: u32, uuid: Option<u128>, angles: [f32; 3], crouching: boo
     let id = real_id(id);
     let uuid = uuid.or_else(|| LOCAL.lock().ok().and_then(|l| *l).filter(|(local, _)| *local == id).map(|(_, u)| u));
     let Some(uuid) = uuid else { return false };
-    if design_of(id, uuid).is_none() {
+    let debug = debug_mode();
+    if !debug && design_of(id, uuid).is_none() {
         return false;
     }
     let frame = FRAME.load(Ordering::Relaxed);
     if let Ok(mut frames) = FRAMES.lock() {
         frames.retain(|w| w.id != id && w.frame + 2 >= frame);
-        frames.push(Wings { id, angles, crouching, frame });
+        frames.push(Wings { id, angles, crouching, velocity, frame });
     }
     // Ci serve anche al layer: ricordiamo chi e' `id`.
     remember(id, uuid);
-    true
+    !debug
 }
 
 /// id -> UUID dei giocatori visti dal mixin (il layer conosce solo l'id).
@@ -123,14 +154,15 @@ impl EntityRenderLayer for WingsLayer {
         let local = LOCAL.lock().ok().and_then(|l| *l);
         let draft = DRAFT.lock().ok().and_then(|d| d.clone());
         // Con l'editor aperto, sul tuo personaggio: il disegno nuovo con gli angoli dell'anteprima.
-        let (design, angles, crouching) = match (draft, local) {
-            (Some((design, angles)), Some((local_id, _))) if local_id == id => (design, angles, false),
+        let (design, angles, crouching, velocity) = match (draft, local) {
+            (Some((design, angles)), Some((local_id, _))) if local_id == id => (design, angles, false, [0.0; 3]),
             _ => {
                 let Some(wings) = FRAMES.lock().ok().and_then(|f| f.iter().find(|w| w.id == id && w.frame == frame).copied()) else {
                     return Ok(());
                 };
-                let Some(design) = uuid_of(id).and_then(|u| design_of(id, u)) else { return Ok(()) };
-                (design, wings.angles, wings.crouching)
+                let design = if debug_mode() { Some(debug_design()) } else { uuid_of(id).and_then(|u| design_of(id, u)) };
+                let Some(design) = design else { return Ok(()) };
+                (design, wings.angles, wings.crouching, wings.velocity)
             }
         };
         let time = entity.age;
@@ -140,13 +172,23 @@ impl EntityRenderLayer for WingsLayer {
         draw.push();
         if let Some(living) = &entity.living {
             match living.pose {
-                Pose::FallFlying => draw.rotate_about([1.0, 0.0, 0.0], 90.0 + living.x_rot, [0.0; 3]),
+                Pose::FallFlying => {
+                    // `AvatarRenderer.setupRotations`: piegato in avanti poco alla volta, poi la virata.
+                    let ticks = glide_ticks(id, entity.age, true);
+                    let k = (ticks * ticks / 100.0).clamp(0.0, 1.0);
+                    draw.rotate_about([1.0, 0.0, 0.0], k * (90.0 + living.x_rot), [0.0; 3]);
+                    if let Some(roll) = flying_roll(entity.yaw, living.x_rot, velocity) {
+                        draw.rotate_about([0.0, 1.0, 0.0], roll.to_degrees(), [0.0; 3]);
+                    }
+                }
                 Pose::Swimming => {
                     let tilt = if living.is_in_water { 90.0 + living.x_rot } else { 90.0 };
                     draw.rotate_about([1.0, 0.0, 0.0], tilt, [0.0; 3]);
                     draw.translate([0.0, -1.0, -0.3]);
                 }
-                _ => {}
+                _ => {
+                    glide_ticks(id, entity.age, false);
+                }
             }
         }
         paint(draw, &design, angles, crouching, time);
@@ -304,4 +346,41 @@ fn inward(corners: [[f32; 3]; 4], right: bool) -> [[f32; 3]; 4] {
         *k *= sign * 0.05 / len;
     }
     corners.map(|p| [p[0] + n[0], p[1] + n[1], p[2] + n[2]])
+}
+
+/// Da quanti tick il giocatore `id` sta planando (0 al primo fotogramma). `flying` falso = ha smesso.
+fn glide_ticks(id: u32, age: f32, flying: bool) -> f32 {
+    let Ok(mut starts) = GLIDE_START.lock() else { return 10.0 };
+    if !flying {
+        starts.retain(|(i, _)| *i != id);
+        return 0.0;
+    }
+    match starts.iter().find(|(i, _)| *i == id) {
+        // L'eta' ricomincia (rientro nel mondo): si riparte da adesso.
+        Some(&(_, start)) if start <= age => age - start,
+        _ => {
+            starts.retain(|(i, _)| *i != id);
+            starts.push((id, age));
+            if starts.len() > 256 {
+                starts.remove(0);
+            }
+            0.0
+        }
+    }
+}
+
+/// L'inclinazione in virata di vanilla (`flyingYRot`): l'angolo con segno tra dove guardi e dove
+/// vai, sul piano orizzontale. `None` da fermo.
+fn flying_roll(yaw: f32, pitch: f32, velocity: [f64; 3]) -> Option<f32> {
+    let (yaw, pitch) = ((yaw as f64).to_radians(), (pitch as f64).to_radians());
+    // `getViewVector` sul piano orizzontale: (x, z).
+    let view = [-yaw.sin() * pitch.cos(), yaw.cos() * pitch.cos()];
+    let d0 = velocity[0] * velocity[0] + velocity[2] * velocity[2];
+    let d1 = view[0] * view[0] + view[1] * view[1];
+    if d0 <= 0.0 || d1 <= 0.0 {
+        return None;
+    }
+    let cos = ((velocity[0] * view[0] + velocity[2] * view[1]) / (d0 * d1).sqrt()).clamp(-1.0, 1.0);
+    let cross = velocity[0] * view[1] - velocity[2] * view[0];
+    Some((cross.signum() * cos.acos()) as f32)
 }
