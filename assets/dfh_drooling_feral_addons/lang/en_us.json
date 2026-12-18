@@ -142,6 +142,11 @@
   "dfh_drooling_feral_addons.tex.slider_tip": "Right click: back to default",
   "key.dfh_drooling_feral_addons.hogdrop": "HogDrop (phone)",
   "dfh_drooling_feral_addons.setting.hogdrop": "HogDrop phone (H)",
-  "dfh_drooling_feral_addons.setting.appleskin": "AppleSkin (saturation and food preview)"
+  "dfh_drooling_feral_addons.setting.appleskin": "AppleSkin (saturation and food preview)",
+  "dfh_drooling_feral_addons.setting.hotbar_counter": "Item counter next to the hotbar",
+  "dfh_drooling_feral_addons.setting.auto_refill": "Auto refill (stacks and broken tools)",
+  "dfh_drooling_feral_addons.setting.reacharound": "Reach-around placing (blocks in front of or under the block you stand on)",
+  "dfh_drooling_feral_addons.setting.custom_elytra": "Custom elytra (yours and others)",
+  "dfh_drooling_feral_addons.editor.elytra": "Elytra Editor"
 
 }

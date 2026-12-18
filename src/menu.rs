@@ -15,7 +15,7 @@ use mod_api::client::hud_layout::Blend;
 use mod_api::*;
 
 use crate::ui::{WHITE, tr};
-use crate::{MOD_ID, crosshair, hudeditor, texscreen};
+use crate::{MOD_ID, crosshair, elytra_editor, hudeditor, texscreen};
 
 /// Quale editor.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -23,6 +23,7 @@ pub enum Which {
     Hud,
     Crosshair,
     Textures,
+    Elytra,
 }
 
 /// Cosa fare al prossimo tick.
@@ -89,6 +90,7 @@ pub fn tick(host: &mut dyn ClientHost) {
                     Which::Hud => hudeditor::start(host, now),
                     Which::Crosshair => crosshair::start_editor(host, now),
                     Which::Textures => texscreen::start(host, now),
+                    Which::Elytra => elytra_editor::start(host, now),
                 }
             } else {
                 RETURN_TO_PAUSE.store(true, Ordering::Relaxed);
@@ -118,12 +120,20 @@ pub fn tick(host: &mut dyn ClientHost) {
 /// Stessi conti del gioco (`pause_grid` di `screens.rs`): la griglia e' larga 212 e alta 166,
 /// "Opzioni..." sta in (x0 + 4, y0 + 122). Se a sinistra non c'e' posto (schermo strettissimo) il
 /// cuore va a destra di "Apri in LAN".
-pub(crate) fn pause_buttons(screen: [f32; 2]) -> [[f32; 4]; 3] {
+pub(crate) fn pause_buttons(screen: [f32; 2]) -> [[f32; 4]; 4] {
     let x0 = ((screen[0] - 212.0) * 0.5).floor();
     let y0 = ((screen[1] - 166.0) * 0.25).floor();
     let (x, y) = (x0 + 4.0, y0 + 122.0);
     let heart_x = if x - 72.0 >= 2.0 { x - 72.0 } else { x0 + 212.0 };
-    [[x - 24.0, y, 20.0, 20.0], [x - 48.0, y, 20.0, 20.0], [heart_x, y, 20.0, 20.0]]
+    // Le elytra: a sinistra del cuore se c'e' posto, se no a destra della riga.
+    let elytra_x = if x - 96.0 >= 2.0 {
+        x - 96.0
+    } else if heart_x < x0 {
+        x0 + 212.0
+    } else {
+        x0 + 236.0
+    };
+    [[x - 24.0, y, 20.0, 20.0], [x - 48.0, y, 20.0, 20.0], [heart_x, y, 20.0, 20.0], [elytra_x, y, 20.0, 20.0]]
 }
 
 fn inside(rect: [f32; 4], p: [f32; 2]) -> bool {
@@ -135,7 +145,7 @@ pub fn draw_pause(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: &Sc
     if screen.id != "paused" {
         return;
     }
-    let [hud, cross, tex] = pause_buttons(draw.size());
+    let [hud, cross, tex, wings] = pause_buttons(draw.size());
     let mouse = screen.mouse;
     let empty = Text::literal("");
     for (rect, icon, size) in [(hud, "dfh_addons/logo", 16), (cross, "dfh_addons/crosshair_icon", 15)] {
@@ -166,6 +176,12 @@ pub fn draw_pause(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: &Sc
         blend: Blend::Textured,
     };
     let _ = draw.gui_paint(&[heart("hud/heart/container"), heart("hud/heart/full")]);
+    // Le elytra: l'oggetto vero del gioco come icona.
+    let _ = draw.widget_button(wings, &empty, true, inside(wings, mouse));
+    let elytra = Identifier::parse("minecraft:elytra").ok().and_then(|id| host.item_key(&id)).and_then(|key| ItemStack::new(key, 1));
+    if let Some(stack) = elytra {
+        draw.item_stack(&stack, [wings[0] + 2.0, wings[1] + 2.0], 16.0);
+    }
     // Il suggerimento, come i tasti a icona del gioco.
     if inside(hud, mouse) {
         let _ = draw.gui_tooltip(&[Text::literal(tr(host, "editor.hud", "Edit HUD"))], mouse);
@@ -173,6 +189,8 @@ pub fn draw_pause(host: &dyn ClientHost, draw: &mut dyn DrawContext, screen: &Sc
         let _ = draw.gui_tooltip(&[Text::literal(tr(host, "editor.crosshair", "Edit crosshair"))], mouse);
     } else if inside(tex, mouse) {
         let _ = draw.gui_tooltip(&[Text::literal(tr(host, "editor.textures", "Hotbar Editor (HUD textures)"))], mouse);
+    } else if inside(wings, mouse) {
+        let _ = draw.gui_tooltip(&[Text::literal(tr(host, "editor.elytra", "Elytra Editor"))], mouse);
     }
 }
 
@@ -181,13 +199,15 @@ pub fn click_pause(host: &dyn ClientHost, screen: &ScreenView<'_>, button: i32, 
     if screen.id != "paused" || button != 0 {
         return Flow::Continue;
     }
-    let [hud, cross, tex] = pause_buttons(size);
+    let [hud, cross, tex, wings] = pause_buttons(size);
     let which = if inside(hud, screen.mouse) {
         Which::Hud
     } else if inside(cross, screen.mouse) {
         Which::Crosshair
     } else if inside(tex, screen.mouse) {
         Which::Textures
+    } else if inside(wings, screen.mouse) {
+        Which::Elytra
     } else {
         return Flow::Continue;
     };
@@ -225,7 +245,8 @@ mod tests {
     #[test]
     fn tasti_a_sinistra_di_opzioni() {
         // 427x240 (GUI 4 a 1708x960): x0 = 107, y0 = 18, "Opzioni..." in (111, 140).
-        let [hud, cross, tex] = pause_buttons([427.0, 240.0]);
+        let [hud, cross, tex, wings] = pause_buttons([427.0, 240.0]);
+        assert_eq!(wings, [15.0, 140.0, 20.0, 20.0]);
         assert_eq!(hud, [87.0, 140.0, 20.0, 20.0]);
         assert_eq!(cross, [63.0, 140.0, 20.0, 20.0]);
         assert_eq!(tex, [39.0, 140.0, 20.0, 20.0]);

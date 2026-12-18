@@ -21,6 +21,10 @@
 //!   sposta un oggetto alla volta.
 //! - **HogDrop** (tasto H): un telefono per mandare fino a 2 pile di oggetti, o fino a 30 livelli,
 //!   a un altro giocatore collegato (che accetta o rifiuta). Questa parte serve ANCHE sul server.
+//! - **Elytra personalizzate** (tasto con le elytra nel menu di pausa): ridisegni o ricolori le ali,
+//!   effetti animati, luce propria, 3 preset; il server le distribuisce e le vedono tutti.
+//! - **Piazzamento avvolgente** (Reacharound, come Quark): blocchi davanti o sotto senza vederne la faccia.
+//! - **Hotbar**: contatore degli oggetti come quello in mano e rimpiazzo automatico di pile e attrezzi.
 //!
 //! Ogni meccanica sta nel suo file; qui c'e' solo il "centralino" che gira i `Hooks` ai file.
 
@@ -29,6 +33,10 @@ mod chestsearch;
 mod crosshair;
 mod deathpoint;
 mod durability;
+mod elytra;
+mod elytra_editor;
+mod elytra_render;
+mod elytra_server;
 mod fastheap;
 mod graphicsfix;
 mod hogdrop;
@@ -36,6 +44,7 @@ mod hogdrop_client;
 mod hogdrop_gui;
 mod hogdrop_phone;
 mod hogdrop_server;
+mod hotbar;
 mod hudeditor;
 mod infohud;
 mod invanim;
@@ -47,6 +56,8 @@ mod lookat;
 mod menu;
 mod mousetweaks;
 mod png;
+mod pngread;
+mod reacharound;
 mod sorting;
 mod sprite_defaults;
 mod texedit;
@@ -98,6 +109,18 @@ pub fn phone_in_hand() -> bool {
     hogdrop_client::in_hand()
 }
 
+/// Per il mixin `reacharound`: dove piazzare il blocco della mano (`off` = la secondaria) quando
+/// il mirino punta il vuoto: (posto, faccia "cliccata", punto cliccato). `None` = niente da fare.
+pub fn reacharound_hit(off: bool) -> Option<([i32; 3], [i32; 3], [f64; 3])> {
+    reacharound::hit_for(off)
+}
+
+/// Per il mixin `elytra_wings`: il gioco sta per disegnare le elytra vanilla del giocatore `id`
+/// (UUID se il gioco lo conosce, angoli delle ali, accovacciato). Vero = "saltale, le disegna la mod".
+pub fn elytra_wings_frame(id: u32, uuid: Option<u128>, angles: [f32; 3], crouching: bool) -> bool {
+    elytra_render::wings_frame(id, uuid, angles, crouching)
+}
+
 /// Per il mixin: il nome della vecchia shader pack di F8, da togliere dalle impostazioni.
 pub const OLD_SHADER_PACK: &str = graphicsfix::OLD_PACK;
 
@@ -105,7 +128,7 @@ pub const OLD_SHADER_PACK: &str = graphicsfix::OLD_PACK;
 struct Addons;
 
 /// Le impostazioni (Opzioni > Mod > Drooling Feral Addons): una per meccanica, tutte accese.
-const SETTINGS: [&str; 14] = [
+const SETTINGS: [&str; 18] = [
     "death_waypoint",
     "waypoints",
     "info_hud",
@@ -120,6 +143,10 @@ const SETTINGS: [&str; 14] = [
     "wheel_tweak",
     "hogdrop",
     "appleskin",
+    "hotbar_counter",
+    "auto_refill",
+    "reacharound",
+    "custom_elytra",
 ];
 
 /// Vero se il giocatore ha lasciato accesa la meccanica `key` (accesa se non la trova).
@@ -148,6 +175,7 @@ impl Hooks for Addons {
         );
         hogdrop::register(r);
         appleskin::register(r);
+        elytra::register(r);
         // La griglia delle shulker box sta dentro il loro tooltip: un pezzo su tutte le shulker box.
         r.attach_item_part_tag(
             "minecraft:shulker_boxes",
@@ -168,6 +196,7 @@ impl Hooks for Addons {
         lightmap::tick(host);
         deathpoint::tick(host);
         waypoints::tick(host);
+        hotbar::tick(host);
     }
 
     /// L'HUD (non con F1): i riquadri negli angoli e quello sotto il BlockViewer.
@@ -176,6 +205,8 @@ impl Hooks for Addons {
         hogdrop_gui::render_hud(host, draw);
         // Prima le etichette dei waypoint, cosi' i riquadri negli angoli restano sopra.
         waypoints::draw_labels(host, draw);
+        hotbar::draw(host, draw);
+        reacharound::draw(host, draw);
         // Con un editor aperto i riquadri li disegna lui (o, per il mirino, non servono).
         if menu::open_editor(host).is_some() {
             return;
@@ -233,7 +264,10 @@ impl Hooks for Addons {
             while host.consume_click(MOD_ID, "hogdrop") {}
         }
         menu::tick(host);
+        elytra_editor::tick(host);
+        elytra_render::tick(host);
         invmenu::flush(host);
+        reacharound::update(host);
         if enabled(host, "appleskin") {
             appleskin::client_tick(host);
         }
@@ -242,8 +276,10 @@ impl Hooks for Addons {
     /// A ogni fotogramma, prima di disegnarlo: i clic dell'inventario chiesti dagli hook del mouse
     /// (che possono solo guardare il gioco) si fanno qui.
     fn render_frame_pre(&self, host: &mut dyn ClientHost, _event: &mut RenderFramePreEvent) {
+        elytra_render::new_frame();
         hogdrop_client::flush(host);
         invmenu::flush(host);
+        reacharound::update(host);
     }
 
     /// Sopra le schermate: i nostri due tasti nel menu di pausa, e gli editor.
@@ -262,6 +298,7 @@ impl Hooks for Addons {
             Some(menu::Which::Hud) => hudeditor::render(host, draw, event.screen),
             Some(menu::Which::Crosshair) => crosshair::render(host, draw, event.screen),
             Some(menu::Which::Textures) => texscreen::render(host, draw, event.screen),
+            Some(menu::Which::Elytra) => elytra_editor::render(host, draw, event.screen),
             None => {
                 menu::draw_pause(host, draw, event.screen);
                 draw_inventory(host, draw, event.screen);
@@ -284,6 +321,7 @@ impl Hooks for Addons {
             Some(menu::Which::Hud) => hudeditor::mouse_pressed(host, mouse, event.button),
             Some(menu::Which::Crosshair) => crosshair::mouse_pressed(host, mouse, event.button, size),
             Some(menu::Which::Textures) => texscreen::mouse_pressed(host, mouse, event.button, event.modifiers, size),
+            Some(menu::Which::Elytra) => elytra_editor::mouse_pressed(host, mouse, event.button, event.modifiers, size),
             None => {
                 if inventory_press(host, event.screen, event.button, event.modifiers) {
                     return Flow::Cancel;
@@ -308,6 +346,7 @@ impl Hooks for Addons {
             Some(menu::Which::Hud) => hudeditor::mouse_released(mouse, size),
             Some(menu::Which::Crosshair) => crosshair::mouse_released(mouse, size),
             Some(menu::Which::Textures) => texscreen::mouse_released(host, mouse, event.button, size),
+            Some(menu::Which::Elytra) => elytra_editor::mouse_released(host),
             None => return if mousetweaks::release(event.button) { Flow::Cancel } else { Flow::Continue },
         }
         Flow::Cancel
@@ -328,6 +367,7 @@ impl Hooks for Addons {
             Some(menu::Which::Hud) => hudeditor::mouse_dragged(mouse, size),
             Some(menu::Which::Crosshair) => crosshair::mouse_dragged(mouse, size),
             Some(menu::Which::Textures) => texscreen::mouse_dragged(host, mouse, event.button, size),
+            Some(menu::Which::Elytra) => elytra_editor::mouse_dragged(host, mouse, size),
             None => {
                 let ours = invmenu::usable_screen(event.screen)
                     && enabled(host, "mouse_tweaks")
@@ -357,6 +397,10 @@ impl Hooks for Addons {
                 texscreen::scrolled(host, event.screen.mouse, event.scroll[1], menu::screen_size());
                 Flow::Cancel
             }
+            Some(menu::Which::Elytra) => {
+                elytra_editor::scrolled(event.scroll[1]);
+                Flow::Cancel
+            }
             Some(menu::Which::Crosshair) => Flow::Cancel,
             None => {
                 let ours = invmenu::usable_screen(event.screen)
@@ -381,6 +425,7 @@ impl Hooks for Addons {
             Some(menu::Which::Hud) => hudeditor::key(host, event.key),
             Some(menu::Which::Crosshair) => crosshair::key(host, event.key),
             Some(menu::Which::Textures) => texscreen::key(host, event.key, event.modifiers),
+            Some(menu::Which::Elytra) => elytra_editor::key(host, event.key, event.modifiers),
             None => chestsearch::key(host, event.screen, event.key, event.modifiers),
         };
         if mine { Flow::Cancel } else { Flow::Continue }
@@ -433,16 +478,21 @@ impl Hooks for Addons {
     fn client_player_logging_out(&self, _host: &mut dyn ClientHost, _event: &mut ClientPlayerLoggingOutEvent) {
         hogdrop_client::reset();
         appleskin::reset();
+        hotbar::forget();
+        reacharound::reset();
+        elytra_render::reset();
     }
 
     // ------------------------------------------------------------------ HogDrop, lato server
 
     fn server_started(&self, host: &mut dyn ServerHost, _event: &mut ServerStartedEvent) {
         hogdrop_server::started(host);
+        elytra_server::started(host);
     }
 
     fn server_stopped(&self, _host: &mut dyn ServerHost, _event: &mut ServerStoppedEvent) {
         hogdrop_server::stopped();
+        elytra_server::stopped();
     }
 
     fn server_tick(&self, host: &mut dyn ServerHost, event: &mut ServerTickEvent<'_>) {
@@ -457,8 +507,15 @@ impl Hooks for Addons {
         appleskin::forget(event.player);
     }
 
-    fn player_logged_out(&self, _host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
+    fn player_logged_out(&self, host: &mut dyn ServerHost, event: &mut PlayerLoggedOutEvent<'_>) {
         appleskin::forget(event.player);
+        elytra_server::logged_out(host, event.player);
+    }
+
+    /// Le elytra personalizzate: un layer sul modello del giocatore (rifatto a ogni caricamento
+    /// delle risorse, come vuole il gioco).
+    fn register_entity_layers(&self, _context: &RegistrationContext, event: &mut RegisterEntityLayersEvent<'_>) {
+        elytra_render::register_layers(event);
     }
 
     /// Il mondo: i quadratini della luce per gli spawn e i raggi dei waypoint.
