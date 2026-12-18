@@ -134,7 +134,23 @@ impl EntityRenderLayer for WingsLayer {
             }
         };
         let time = entity.age;
+        // In volo (e a nuoto o strisciando) il gioco ruota TUTTO il corpo (`setupRotations` di vanilla),
+        // ma il sistema che riceve il layer non ha questa rotazione: la rifacciamo noi.
+        // Qui davanti e' +z (vanilla ha il giocatore girato di 180 gradi), quindi l'angolo cambia segno.
+        draw.push();
+        if let Some(living) = &entity.living {
+            match living.pose {
+                Pose::FallFlying => draw.rotate_about([1.0, 0.0, 0.0], 90.0 + living.x_rot, [0.0; 3]),
+                Pose::Swimming => {
+                    let tilt = if living.is_in_water { 90.0 + living.x_rot } else { 90.0 };
+                    draw.rotate_about([1.0, 0.0, 0.0], tilt, [0.0; 3]);
+                    draw.translate([0.0, -1.0, -0.3]);
+                }
+                _ => {}
+            }
+        }
         paint(draw, &design, angles, crouching, time);
+        draw.pop();
         Ok(())
     }
 }
